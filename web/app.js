@@ -54,7 +54,7 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Baja un JSON con reintentos y tiempo límite. no-cache: el navegador revalida (ETag) y nunca
  *  mezcla datos viejos con código nuevo. Si un filtro de red devuelve HTML, falla y reintenta. */
-async function cargar(ruta, intentos = 3, cache = "no-cache") {
+async function cargar(ruta, intentos = 3, cache = "no-cache", avisar = true) {
   for (let n = 1; ; n++) {
     const ctl = new AbortController();
     const reloj = setTimeout(() => ctl.abort(), 20000);
@@ -63,7 +63,10 @@ async function cargar(ruta, intentos = 3, cache = "no-cache") {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
-      if (n >= intentos) throw new Error(`${ruta}: ${e.message}`);
+      if (n >= intentos) {
+        if (avisar) window.IPC_DIAG?.registrar(`No se pudo bajar ${ruta}: ${e.message}`);
+        throw new Error(`${ruta}: ${e.message}`);
+      }
       await dormir(700 * n);
     } finally {
       clearTimeout(reloj);
@@ -94,7 +97,7 @@ async function desdeApi(ciudades, cods) {
   const url = `api/series?ciudades=${ciudades.join(",")}&rubros=${cods.join(",")}&v=${estado.meta.ultimo}`;
   let r;
   try {
-    r = await cargar(url, 2, "default"); // v=<último mes> en la URL: el navegador puede reutilizarla
+    r = await cargar(url, 2, "default", false); // si falla hay respaldo; v=<último mes> en la URL: el navegador puede reutilizarla
   } catch (e) {
     if (/HTTP 40[45]/.test(e.message)) usarApi = false; // sin API (p. ej. servidor local): no insistir
     throw e;
@@ -157,6 +160,7 @@ async function conCarga(clave, tarjetas, trabajo) {
     if (vigente()) estadoTarjetas(tarjetas, null);
   } catch (e) {
     console.error(e);
+    window.IPC_DIAG?.registrar(`Falló al dibujar (${clave}): ${e.message}`);
     if (vigente()) estadoTarjetas(tarjetas, "error", () => conCarga(clave, tarjetas, trabajo));
   } finally {
     clearTimeout(reloj);
@@ -1081,6 +1085,7 @@ async function iniciar() {
   pintarTodo();
   // Modo oscuro: los colores salen de variables CSS, así que se redibuja al cambiar
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", pintarTodo);
+  window.IPC_LISTO = true;
 }
 
 iniciar();

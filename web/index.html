@@ -12,6 +12,99 @@
   <meta property="og:url" content="https://ipc.andreshoyos.co/" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="estilos.css" />
+  <!-- Diagnóstico: va en línea (no depende de que carguen otros archivos) y en JavaScript antiguo
+       para funcionar en cualquier navegador. Si algo falla, lo dice en un recuadro. Con
+       ?diagnostico en la dirección muestra la revisión de cada pieza. -->
+  <script>
+  (function () {
+    var fallas = [];
+    var caja = null;
+    function mostrar() {
+      if (!document.body) return;
+      if (!caja) {
+        caja = document.createElement("div");
+        caja.setAttribute("role", "alert");
+        caja.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;max-height:45vh;overflow:auto;" +
+          "background:#fff4e5;color:#3d2600;border:1px solid #e8a33d;border-radius:8px;padding:12px 14px;" +
+          "font:14px/1.45 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.25)";
+        document.body.appendChild(caja);
+      }
+      var html = "<strong>El tablero tuvo un problema.</strong> Detalle (puede copiarlo y enviarlo):<ul style='margin:6px 0 8px 18px;padding:0'>";
+      for (var i = 0; i < fallas.length; i++) html += "<li></li>";
+      html += "</ul><button type='button' style='font:inherit;padding:4px 10px'>Copiar detalle</button> " +
+        "<a href='?diagnostico' style='color:inherit'>Revisión completa</a>";
+      caja.innerHTML = html;
+      var lis = caja.getElementsByTagName("li");
+      for (var j = 0; j < fallas.length; j++) lis[j].textContent = fallas[j];
+      caja.getElementsByTagName("button")[0].onclick = function () { copiar(fallas.join("\n")); };
+    }
+    function copiar(texto) {
+      texto += "\n" + navigator.userAgent + "\n" + location.href;
+      if (navigator.clipboard) navigator.clipboard.writeText(texto);
+      else window.prompt("Copie el detalle:", texto);
+    }
+    function registrar(msg) {
+      fallas.push(msg);
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mostrar);
+      else mostrar();
+    }
+    window.IPC_DIAG = { registrar: registrar };
+    // Archivos que no cargaron (scripts, estilos) y errores de código
+    window.addEventListener("error", function (e) {
+      var t = e.target;
+      if (t && t !== window && (t.src || t.href)) registrar("No cargó el archivo " + (t.src || t.href));
+      else registrar("Error de código: " + (e.message || e) + (e.filename ? " (" + e.filename.split("/").pop() + ":" + e.lineno + ")" : ""));
+    }, true);
+    window.addEventListener("unhandledrejection", function (e) {
+      registrar("Error: " + (e.reason && e.reason.message ? e.reason.message : e.reason));
+    });
+    window.addEventListener("load", function () {
+      if (typeof Chart === "undefined") registrar("No cargó la librería de gráficos (vendor/chart.umd.min.js).");
+      setTimeout(function () {
+        if (!window.IPC_LISTO) registrar("El tablero no terminó de iniciar en 15 s (¿datos bloqueados o red lenta?).");
+      }, 15000);
+    });
+
+    // Revisión completa: ?diagnostico
+    if (!/[?&]diagnostico/.test(location.search)) return;
+    var pruebas = ["app.js", "estilos.css", "vendor/chart.umd.min.js", "data/meta.json", "data/ultimo.json",
+      "data/series/nacional/00.json", "api/series?ciudades=nacional&rubros=00000000"];
+    document.addEventListener("DOMContentLoaded", function () {
+      var panel = document.createElement("section");
+      panel.style.cssText = "margin:16px auto;max-width:1140px;padding:14px 18px;border:1px solid #888;border-radius:8px;font:14px/1.5 system-ui,sans-serif";
+      panel.innerHTML = "<h2 style='margin:0 0 8px'>Diagnóstico</h2><pre style='white-space:pre-wrap;margin:0'></pre>" +
+        "<button type='button' style='font:inherit;padding:4px 10px;margin-top:8px'>Copiar resultado</button>";
+      document.body.insertBefore(panel, document.body.firstChild);
+      var pre = panel.getElementsByTagName("pre")[0];
+      var lineas = ["Navegador: " + navigator.userAgent, "Sitio: " + location.host, ""];
+      pre.textContent = lineas.join("\n") + "Revisando…";
+      panel.getElementsByTagName("button")[0].onclick = function () { copiar(pre.textContent); };
+      var pendientes = pruebas.length;
+      var resultados = [];
+      pruebas.forEach(function (ruta, i) {
+        var t0 = Date.now();
+        fetch(ruta, { cache: "no-store" }).then(function (r) {
+          return r.text().then(function (txt) {
+            var tipo = r.headers.get("content-type") || "?";
+            var esJson = /json/.test(tipo);
+            var ok = r.ok && (esJson ? txt.charAt(0) === "{" : true) && !/fortiguard|web page blocked/i.test(txt);
+            resultados[i] = (ok ? "✔ " : "✘ ") + ruta + " · HTTP " + r.status + " · " + tipo.split(";")[0] + " · " +
+              Math.round(txt.length / 1024) + " KB · " + (Date.now() - t0) + " ms" +
+              (ok ? "" : "\n    inicio: " + txt.slice(0, 120).replace(/\s+/g, " "));
+          });
+        }).catch(function (e) {
+          resultados[i] = "✘ " + ruta + " · " + e.message + " · " + (Date.now() - t0) + " ms";
+        }).then(function () {
+          if (--pendientes === 0) {
+            lineas = lineas.concat(resultados, "", "Tablero iniciado: " + (window.IPC_LISTO ? "sí" : "no"),
+              "Errores registrados: " + (fallas.length ? fallas.join(" | ") : "ninguno"));
+            pre.textContent = lineas.join("\n");
+          }
+        });
+      });
+    });
+  })();
+  </script>
 </head>
 <body>
   <header class="barra">
@@ -262,7 +355,7 @@
     </div>
   </footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="vendor/chart.umd.min.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
