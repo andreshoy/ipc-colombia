@@ -41,4 +41,4 @@ En el repositorio del portafolio (privado) basta con una tarjeta en la sección 
 `sitio/assets/i18n/es.json` y `en.json`, igual que las demás demos.
 
 ## ✅ Checkpoint
-`https://ipc.andreshoyos.co` muestra el último mes y la pestaña **Consulta** carga las series.
+`https://ipc.andreshoyos.co` muestra el último mes y la pestaña **Histórico** carga las series.

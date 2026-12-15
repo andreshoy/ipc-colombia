@@ -304,6 +304,30 @@ def meses_nuevos(hasta: str | None = None) -> pd.DataFrame | None:
     return pd.concat(partes, ignore_index=True)
 
 
+def rango(desde: str, hasta: str | None = None) -> pd.DataFrame:
+    """Bronze con todos los meses entre ``desde`` y ``hasta`` (AAAA-MM), todas las series visibles.
+
+    A diferencia de ``meses_nuevos`` no se limita a las series que ya existen: sirve para
+    rellenar el histórico de series que la exportación manual no traía (ciudad x nivel de ingreso).
+    """
+    from ipc.transformaciones import preparar_bronze
+
+    sesion = Sesion()
+    publicados = meses_publicados(sesion)
+    inicio = pd.Timestamp(desde + "-01")
+    fin = pd.Timestamp(hasta + "-01") if hasta else publicados[-1]
+    meses = [f for f in publicados if inicio <= f <= fin]
+    print(f"Descargando {len(meses)} meses: {meses[0]:%Y-%m} -> {meses[-1]:%Y-%m}")
+    partes = []
+    for i, fecha in enumerate(meses):
+        if i and i % 30 == 0:
+            sesion = Sesion()  # el embed token vence en ~1 hora
+        df = descargar_mes(sesion, fecha)
+        partes.append(preparar_bronze(df, f"appindices_{fecha:%Y_%m}", pd.Timestamp.now()))
+        print(f"  {fecha:%Y-%m}: {len(df):,} filas")
+    return pd.concat(partes, ignore_index=True)
+
+
 def _codigo(bronze: pd.DataFrame) -> pd.Series:
     """Código del rubro según su nivel de canasta (como en ``construir_silver``)."""
     codigo = pd.Series("00000000", index=bronze.index)

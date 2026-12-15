@@ -36,16 +36,22 @@
 
     <div class="pestanas" role="tablist">
       <button role="tab" id="tab-resumen" aria-controls="panel-resumen" aria-selected="true">Resumen del mes</button>
-      <button role="tab" id="tab-consulta" aria-controls="panel-consulta" aria-selected="false">Consulta</button>
+      <button role="tab" id="tab-historico" aria-controls="panel-historico" aria-selected="false">Histórico</button>
     </div>
 
-    <!-- ============ RESUMEN ============ -->
+    <!-- ============ RESUMEN DEL MES ============ -->
     <section class="panel" id="panel-resumen" role="tabpanel" aria-labelledby="tab-resumen">
-      <div class="filtros">
-        <label>Nivel de ingreso de los hogares
-          <select id="r-ingreso"></select>
-        </label>
+      <div class="titulo-mes">
+        <h2 id="r-mes">—</h2>
+        <p id="r-seleccion"></p>
       </div>
+
+      <div class="filtros">
+        <label>Ciudad <select id="r-ciudad"></select></label>
+        <label>Nivel de ingreso <select id="r-ingreso"></select></label>
+        <label>Rubro de gasto <select id="r-rubro" class="sel-rubro"></select></label>
+      </div>
+      <p class="aviso" id="r-aviso" hidden></p>
 
       <div class="kpis" id="kpis"></div>
 
@@ -54,7 +60,7 @@
           <div class="acciones">
             <div>
               <h2>Inflación anual por nivel de ingreso</h2>
-              <p class="sub">Variación del índice frente al mismo mes del año anterior (%), total nacional.</p>
+              <p class="sub" id="sub-tendencia"></p>
             </div>
             <div class="segmentado" id="r-rango" role="group" aria-label="Periodo">
               <button data-meses="24">2 años</button>
@@ -63,97 +69,124 @@
             </div>
           </div>
           <div class="lienzo"><canvas id="g-tendencia" aria-label="Inflación anual por nivel de ingreso"></canvas></div>
+          <p class="vacio" id="v-tendencia" hidden></p>
           <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-tendencia"></div></details>
         </article>
 
         <article class="tarjeta">
-          <h2>¿Qué explica la inflación anual?</h2>
-          <p class="sub" id="sub-divisiones">Contribución de cada división de gasto (puntos porcentuales).</p>
-          <div class="lienzo alto"><canvas id="g-divisiones" aria-label="Contribución por división"></canvas></div>
-          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-divisiones"></div></details>
+          <h2 id="h-componentes">¿Qué explica la inflación anual?</h2>
+          <p class="sub" id="sub-componentes"></p>
+          <div class="lienzo alto"><canvas id="g-componentes" aria-label="Componentes del rubro"></canvas></div>
+          <p class="vacio" id="v-componentes" hidden></p>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-componentes"></div></details>
         </article>
 
         <article class="tarjeta">
-          <h2>Los 10 rubros que más aportan</h2>
-          <p class="sub">Subclases con mayor contribución a la inflación anual (p.p.).</p>
+          <h2 id="h-aportes">Las 10 subclases que más aportan</h2>
+          <p class="sub" id="sub-aportes"></p>
           <div class="lienzo alto"><canvas id="g-aportes" aria-label="Subclases que más aportan"></canvas></div>
+          <p class="vacio" id="v-aportes" hidden></p>
           <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-aportes"></div></details>
         </article>
 
         <article class="tarjeta">
           <h2>Lo que más subió en el mes</h2>
-          <p class="sub">Variación mensual (%) de las subclases.</p>
+          <p class="sub" id="sub-alzas">Variación mensual (%) de las subclases.</p>
           <div class="tabla-scroll" id="t-alzas"></div>
         </article>
 
         <article class="tarjeta">
           <h2>Lo que más bajó en el mes</h2>
-          <p class="sub">Variación mensual (%) de las subclases.</p>
+          <p class="sub" id="sub-bajas">Variación mensual (%) de las subclases.</p>
           <div class="tabla-scroll" id="t-bajas"></div>
         </article>
 
         <article class="tarjeta">
           <h2>Brecha entre hogares pobres y de ingresos altos</h2>
-          <p class="sub">Inflación anual de los hogares pobres menos la de ingresos altos (p.p.). Sobre cero: los precios subieron más para los pobres.</p>
+          <p class="sub" id="sub-brecha">Inflación anual de los hogares pobres menos la de ingresos altos (p.p.). Sobre cero: los precios subieron más para los pobres.</p>
           <div class="lienzo alto"><canvas id="g-brecha" aria-label="Brecha pobres menos ingresos altos"></canvas></div>
+          <p class="vacio" id="v-brecha" hidden></p>
           <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-brecha"></div></details>
         </article>
 
         <article class="tarjeta">
-          <h2>Brecha por división de gasto</h2>
-          <p class="sub">Inflación anual de hogares pobres menos la de ingresos altos, por división (p.p.).</p>
-          <div class="lienzo alto"><canvas id="g-brecha-div" aria-label="Brecha por división"></canvas></div>
-          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-brecha-div"></div></details>
+          <h2>Brecha por componente</h2>
+          <p class="sub" id="sub-brecha-comp"></p>
+          <div class="lienzo alto"><canvas id="g-brecha-comp" aria-label="Brecha por componente"></canvas></div>
+          <p class="vacio" id="v-brecha-comp" hidden></p>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-brecha-comp"></div></details>
         </article>
 
         <article class="tarjeta ancha">
           <h2>Inflación anual por ciudad</h2>
-          <p class="sub" id="sub-ciudades">Total de ingresos. La línea marca el promedio nacional.</p>
-          <div class="lienzo muy-alto"><canvas id="g-ciudades" aria-label="Inflación anual por ciudad"></canvas></div>
+          <p class="sub" id="sub-ciudades"></p>
+          <div class="lienzo muy-alto" id="l-ciudades"><canvas id="g-ciudades" aria-label="Inflación anual por ciudad"></canvas></div>
           <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-ciudades"></div></details>
         </article>
       </div>
     </section>
 
-    <!-- ============ CONSULTA ============ -->
-    <section class="panel" id="panel-consulta" role="tabpanel" aria-labelledby="tab-consulta" hidden>
+    <!-- ============ HISTÓRICO ============ -->
+    <section class="panel" id="panel-historico" role="tabpanel" aria-labelledby="tab-historico" hidden>
       <div class="filtros">
-        <label>Ciudad
-          <select id="c-ciudad"></select>
-        </label>
-        <label>Rubro de gasto
-          <select id="c-rubro"></select>
-        </label>
+        <div class="multi-campo"><span>Ciudades (hasta 8)</span><details class="multi" id="h-ciudades"><summary></summary><div class="multi-lista"></div></details></div>
+        <div class="multi-campo"><span>Niveles de ingreso</span><details class="multi" id="h-ingresos"><summary></summary><div class="multi-lista"></div></details></div>
+        <label>Rubro de gasto <select id="h-rubro" class="sel-rubro"></select></label>
         <label>Medida
-          <select id="c-medida">
+          <select id="h-medida">
             <option value="anual">Variación anual (%)</option>
             <option value="mensual">Variación mensual (%)</option>
             <option value="corrido">Variación año corrido (%)</option>
             <option value="indice">Número índice</option>
           </select>
         </label>
-        <div class="segmentado" id="c-rango" role="group" aria-label="Periodo">
+        <div class="segmentado" id="h-rango" role="group" aria-label="Periodo">
           <button data-meses="13">12 meses</button>
           <button data-meses="37">3 años</button>
           <button data-meses="0" aria-pressed="true">Todo</button>
         </div>
       </div>
+      <p class="nota" id="h-referencia"></p>
+      <p class="aviso" id="h-aviso" hidden></p>
 
-      <p class="aviso" id="c-aviso" hidden></p>
+      <div class="rejilla">
+        <article class="tarjeta ancha">
+          <h2 id="h-t-ciudades">Por ciudad</h2>
+          <p class="sub" id="h-s-ciudades"></p>
+          <div class="lienzo alto"><canvas id="g-h-ciudades" aria-label="Evolución por ciudad"></canvas></div>
+        </article>
 
-      <article class="tarjeta">
-        <h2 id="c-titulo">—</h2>
-        <p class="sub" id="c-sub">Haga clic en un nivel de ingreso de la leyenda para ocultarlo o mostrarlo.</p>
-        <div class="lienzo alto" id="c-lienzo"><canvas id="g-consulta" aria-label="Serie consultada"></canvas></div>
-      </article>
+        <article class="tarjeta ancha">
+          <h2 id="h-t-ingresos">Por nivel de ingreso</h2>
+          <p class="sub" id="h-s-ingresos"></p>
+          <div class="lienzo alto"><canvas id="g-h-ingresos" aria-label="Evolución por nivel de ingreso"></canvas></div>
+          <p class="vacio" id="v-h-ingresos" hidden></p>
+        </article>
 
-      <article class="tarjeta" style="margin-top: 20px;">
-        <div class="acciones">
-          <h2>Datos</h2>
-          <button class="boton" id="c-csv" type="button">Descargar CSV</button>
-        </div>
-        <div class="tabla-scroll" id="t-consulta"></div>
-      </article>
+        <article class="tarjeta ancha">
+          <h2 id="h-t-rubros">Por rubro</h2>
+          <p class="sub" id="h-s-rubros"></p>
+          <div class="multiples" id="g-h-rubros"></div>
+          <p class="vacio" id="v-h-rubros" hidden></p>
+        </article>
+
+        <article class="tarjeta ancha">
+          <h2>Variación mensual, mes a mes</h2>
+          <p class="sub" id="h-s-calor"></p>
+          <div class="tabla-scroll calor" id="t-calor"></div>
+        </article>
+
+        <article class="tarjeta ancha">
+          <div class="acciones">
+            <div>
+              <h2>Datos</h2>
+              <p class="sub" id="h-s-datos"></p>
+            </div>
+            <button class="boton" id="h-csv" type="button">Descargar CSV</button>
+          </div>
+          <div class="tabla-scroll" id="t-historico"></div>
+        </article>
+      </div>
     </section>
 
     <!-- ============ ACERCA ============ -->

@@ -32,6 +32,11 @@ def main(argv: list[str] | None = None) -> int:
     p_desc.add_argument(
         "--hasta", help="último mes a pedir (AAAA-MM); por defecto el mes pasado", default=None
     )
+    p_rell = sub.add_parser(
+        "rellenar", help="baja de appindices un rango de meses con todas las series visibles"
+    )
+    p_rell.add_argument("--desde", default="2019-01", help="primer mes (AAAA-MM)")
+    p_rell.add_argument("--hasta", default=None, help="último mes (AAAA-MM)")
     sub.add_parser("web", help="regenera gold y web/data desde el silver guardado")
     args = parser.parse_args(argv)
 
@@ -51,6 +56,13 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print("\n== Silver")
         pipeline.agregar_bronze(nuevo)
+    elif args.comando == "rellenar":
+        from ipc import descarga
+
+        print("== Descarga desde appindices")
+        bronze = descarga.rango(args.desde, args.hasta)
+        print("\n== Silver")
+        pipeline.agregar_bronze(bronze)
     _gold_y_web()
     return 0
 

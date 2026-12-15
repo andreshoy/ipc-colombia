@@ -91,6 +91,23 @@ def validar_gold(con: duckdb.DuckDBPyConnection, filas: dict[str, int]) -> pd.Da
         WHERE nivel_canasta = 'Subclase' AND fecha = (SELECT MAX(fecha) FROM contribuciones)
     """).fetchone()[0]
     check("188 subclases con peso en el último mes", n_sub == 188, f"{n_sub} subclases")
+
+    # En cascada: los hijos del total y de cada división suman la variación del padre.
+    # (En grupos y clases los pesos redondeados a 2 decimales no alcanzan: no se publican.)
+    peor_cascada = con.execute("""
+        SELECT MAX(ABS(suma - var_padre)) FROM (
+          SELECT fecha, nivel_ingresos, padre, SUM(contribucion_anual) AS suma,
+                 ANY_VALUE(padre_variacion_anual) AS var_padre
+          FROM contribuciones_padre
+          WHERE contribucion_anual IS NOT NULL AND nivel_canasta IN ('Division', 'Grupo')
+          GROUP BY ALL
+        )
+    """).fetchone()[0]
+    check(
+        "Contribuciones en cascada (total y divisiones) suman la variación",
+        peor_cascada is not None and peor_cascada < 0.1,
+        f"diferencia máx {peor_cascada:.3f} p.p.",
+    )
     return pd.DataFrame(checks)
 
 

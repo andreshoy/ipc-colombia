@@ -3,35 +3,38 @@
 "use strict";
 
 const TOTAL = "Total Nivel de Ingresos";
+const RAIZ = "00000000";
 const ETIQUETA_INGRESO = {
-  [TOTAL]: "Total",
-  "Pobres": "Pobres",
-  "Vulnerables": "Vulnerables",
-  "Clase Media": "Clase media",
-  "Ingresos Altos": "Ingresos altos",
+  [TOTAL]: "Total", "Pobres": "Pobres", "Vulnerables": "Vulnerables",
+  "Clase Media": "Clase media", "Ingresos Altos": "Ingresos altos",
 };
 // Color fijo por nivel de ingreso (sigue a la entidad, no a su posición)
 const SLOT_INGRESO = {
   [TOTAL]: "--series-1", "Pobres": "--series-2", "Vulnerables": "--series-3",
   "Clase Media": "--series-4", "Ingresos Altos": "--series-5",
 };
-// Codificación secundaria (además del color): Clase media punteada
-const TRAZO_INGRESO = { "Clase Media": [6, 4] };
+const TRAZO_INGRESO = { "Clase Media": [6, 4] }; // codificación secundaria además del color
+const MAX_CIUDADES = 8; // tantas como colores categóricos: nunca se ciclan
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+  "septiembre", "octubre", "noviembre", "diciembre"];
 const MEDIDAS = {
-  anual: { nombre: "Variación anual (%)", corto: "anual", decimales: 2 },
-  mensual: { nombre: "Variación mensual (%)", corto: "mensual", decimales: 2 },
-  corrido: { nombre: "Variación año corrido (%)", corto: "año corrido", decimales: 2 },
-  indice: { nombre: "Número índice (dic-2018 = 100)", corto: "índice", decimales: 2 },
+  anual: { nombre: "Variación anual (%)", sufijo: " %" },
+  mensual: { nombre: "Variación mensual (%)", sufijo: " %" },
+  corrido: { nombre: "Variación año corrido (%)", sufijo: " %" },
+  indice: { nombre: "Número índice (dic-2018 = 100)", sufijo: "" },
 };
+// Posiciones en cada fila de ultimo.json (ver src/ipc/exportar_web.py)
+const U = { vm: 0, va: 1, vc: 2, va_prev: 3, va_12: 4, w: 5, cm: 6, ca: 7, ct: 8 };
 
 const estado = {
   meta: null,
-  resumen: null,
-  series: {},           // caché por ciudad
+  ultimo: null,
+  series: {},          // caché de series/<ciudad>.json (promesas)
   graficos: {},
-  r: { ingreso: TOTAL, meses: 60 },
-  c: { ciudad: "nacional", rubro: "00000000", medida: "anual", meses: 0 },
+  r: { ciudad: "nacional", ingreso: TOTAL, rubro: RAIZ, meses: 60 },
+  h: { ciudades: ["nacional"], ingresos: [], rubro: RAIZ, medida: "anual", meses: 0 },
+  slotCiudad: {},      // ciudad -> color asignado al elegirla (no se repinta al filtrar)
 };
 
 /* ---------- utilidades ---------- */
@@ -39,19 +42,21 @@ const $ = (sel) => document.querySelector(sel);
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const fmt = (x, d = 2) =>
   x == null || Number.isNaN(x) ? "—" : x.toLocaleString("es-CO", { minimumFractionDigits: d, maximumFractionDigits: d });
-const fmtSigno = (x, d = 2) => (x == null ? "—" : (x > 0 ? "+" : "") + fmt(x, d));
+const fmtSigno = (x, d = 2) => (x == null || Number.isNaN(x) ? "—" : (x > 0 ? "+" : "") + fmt(x, d));
 const etiquetaMes = (f) => { const [a, m] = f.split("-"); return `${MESES[+m - 1]} ${a}`; };
-const mesLargo = (f) => {
-  const largos = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
-    "septiembre", "octubre", "noviembre", "diciembre"];
-  const [a, m] = f.split("-");
-  return `${largos[+m - 1]} de ${a}`;
-};
+const mesLargo = (f) => { const [a, m] = f.split("-"); return `${MESES_LARGOS[+m - 1]} de ${a}`; };
+const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const recortar = (t, n = 38) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
+const nomIng = (i) => (i === TOTAL ? "Total de ingresos" : ETIQUETA_INGRESO[i]);
 
 async function cargar(ruta) {
   const r = await fetch(ruta);
   if (!r.ok) throw new Error(`${ruta}: HTTP ${r.status}`);
   return r.json();
+}
+async function serie(ciudad) {
+  if (!estado.series[ciudad]) estado.series[ciudad] = cargar(`data/series/${ciudad}.json`);
+  return (await estado.series[ciudad]).series;
 }
 
 function el(tag, props = {}, ...hijos) {
@@ -65,7 +70,7 @@ function el(tag, props = {}, ...hijos) {
   return n;
 }
 
-/** Tabla genérica: columnas = [{titulo, valor(fila), num?, clase?, color?(fila)}] */
+/** Tabla genérica: columnas = [{titulo, valor(fila), num?, clase?, color?(fila), estilo?(fila)}] */
 function tabla(contenedor, columnas, filas) {
   const t = el("table");
   const cab = el("tr");
@@ -77,6 +82,7 @@ function tabla(contenedor, columnas, filas) {
     for (const c of columnas) {
       const td = el("td", { class: [c.num ? "num" : "", c.clase || ""].join(" ").trim() });
       if (c.color) td.append(el("span", { class: "marca-color", style: `background:${c.color(f)}` }));
+      if (c.estilo) td.setAttribute("style", c.estilo(f));
       td.append(document.createTextNode(c.valor(f)));
       tr.append(td);
     }
@@ -84,6 +90,69 @@ function tabla(contenedor, columnas, filas) {
   }
   t.append(cuerpo);
   contenedor.replaceChildren(t);
+}
+
+/** Muestra un mensaje en lugar del gráfico `g-<id>` (o lo quita si mensaje es null). */
+function vacio(id, mensaje) {
+  const v = $(`#v-${id}`);
+  const lienzo = document.getElementById(`g-${id}`)?.parentElement;
+  if (mensaje) {
+    estado.graficos[`g-${id}`]?.destroy();
+    delete estado.graficos[`g-${id}`];
+  }
+  if (v) { v.hidden = !mensaje; v.textContent = mensaje || ""; }
+  if (lienzo) lienzo.classList.toggle("oculto", !!mensaje);
+  return !!mensaje;
+}
+
+/* ---------- rubros (árbol de la canasta) ---------- */
+const rubro = (cod) => estado.meta.rubros[cod]; // [nombre, nivel, padre]
+const nombreRubro = (cod) => (cod === RAIZ ? "Total de la canasta" : rubro(cod)[0]);
+let HIJOS = null;
+function hijos(cod) {
+  if (!HIJOS) {
+    HIJOS = {};
+    for (const [c, [, , p]] of Object.entries(estado.meta.rubros)) if (p) (HIJOS[p] ||= []).push(c);
+  }
+  return HIJOS[cod] || [];
+}
+const subclasesDe = (cod) => (rubro(cod)[1] === 4 ? [cod] : hijos(cod).flatMap(subclasesDe));
+const nivelHijos = (cod) => ["divisiones", "grupos", "clases", "subclases"][rubro(cod)[1]] || "componentes";
+const nivelHijo = (cod) => ["división", "grupo", "clase", "subclase"][rubro(cod)[1]] || "componente";
+
+function opcionesRubro(sel, valor) {
+  const sangria = ["", "", "  ", "    ", "      "];
+  sel.replaceChildren();
+  let grupo = null;
+  for (const [cod, [nombre, nivel]] of Object.entries(estado.meta.rubros)) {
+    if (nivel === 0) { sel.append(el("option", { value: cod, text: "Total de la canasta" })); continue; }
+    if (nivel === 1) { grupo = el("optgroup", { label: nombre }); sel.append(grupo); }
+    grupo.append(el("option", { value: cod, text: sangria[nivel] + nombre }));
+  }
+  sel.value = valor;
+}
+function habilitarRubros(sel, disponibles) {
+  for (const op of sel.querySelectorAll("option")) op.disabled = !disponibles.has(op.value);
+}
+
+/* ---------- variaciones a partir del índice ---------- */
+function variaciones(indices, fechas, medida) {
+  if (!indices) return null;
+  if (medida === "indice") return indices;
+  const pos = Object.fromEntries(fechas.map((f, i) => [f, i]));
+  return indices.map((v, i) => {
+    let j;
+    if (medida === "mensual") j = i - 1;
+    else if (medida === "anual") j = i - 12;
+    else j = pos[`${+fechas[i].slice(0, 4) - 1}-12`];
+    const base = j == null || j < 0 ? null : indices[j];
+    return v == null || base == null ? null : 100 * (v / base - 1);
+  });
+}
+const recorte = (n, meses) => (meses && n > meses ? n - meses : 0);
+function primerDato(series) {
+  const idx = series.filter(Boolean).map((s) => s.findIndex((v) => v != null)).filter((i) => i >= 0);
+  return idx.length ? Math.min(...idx) : 0;
 }
 
 /* ---------- Chart.js: estilo común ---------- */
@@ -110,68 +179,60 @@ function estiloBase() {
   Chart.defaults.borderColor = css("--gridline");
   Chart.defaults.maintainAspectRatio = false;
   Chart.defaults.animation = { duration: 250 };
-  Chart.defaults.plugins.tooltip.backgroundColor = css("--surface-2");
-  Chart.defaults.plugins.tooltip.titleColor = css("--text-secondary");
-  Chart.defaults.plugins.tooltip.bodyColor = css("--text-primary");
-  Chart.defaults.plugins.tooltip.borderColor = css("--border");
-  Chart.defaults.plugins.tooltip.borderWidth = 1;
-  Chart.defaults.plugins.tooltip.padding = 10;
-  Chart.defaults.plugins.tooltip.boxPadding = 4;
+  const t = Chart.defaults.plugins.tooltip;
+  t.backgroundColor = css("--surface-2");
+  t.titleColor = css("--text-secondary");
+  t.bodyColor = css("--text-primary");
+  t.borderColor = css("--border");
+  t.borderWidth = 1;
+  t.padding = 10;
+  t.boxPadding = 4;
   Chart.defaults.plugins.legend.labels.boxHeight = 2;
   Chart.defaults.plugins.legend.labels.boxWidth = 18;
 }
 
-function grafico(id, config) {
-  estado.graficos[id]?.destroy();
+function grafico(canvasOId, config) {
+  const canvas = typeof canvasOId === "string" ? document.getElementById(canvasOId) : canvasOId;
+  estado.graficos[canvas.id]?.destroy();
   config.plugins = [...(config.plugins || []), lineaVertical];
-  estado.graficos[id] = new Chart(document.getElementById(id), config);
-  return estado.graficos[id];
+  estado.graficos[canvas.id] = new Chart(canvas, config);
 }
 
-function dataset(ingreso, datos) {
-  const color = css(SLOT_INGRESO[ingreso]);
+function linea(label, datos, color, extra = {}) {
   return {
-    label: ETIQUETA_INGRESO[ingreso],
-    data: datos,
-    borderColor: color,
-    backgroundColor: color,
-    borderWidth: ingreso === TOTAL ? 2.5 : 2,
-    borderDash: TRAZO_INGRESO[ingreso] || [],
-    pointRadius: 0,
-    pointHoverRadius: 4,
-    pointHoverBorderWidth: 2,
-    pointHoverBorderColor: css("--surface-2"),
-    tension: 0,
-    spanGaps: false,
+    label, data: datos, borderColor: color, backgroundColor: color, borderWidth: 2,
+    pointRadius: 0, pointHoverRadius: 4, pointHoverBorderWidth: 2,
+    pointHoverBorderColor: css("--surface-2"), tension: 0, spanGaps: false, ...extra,
   };
 }
+const lineaIngreso = (ing, datos) => linea(ETIQUETA_INGRESO[ing], datos, css(SLOT_INGRESO[ing]), {
+  borderWidth: ing === TOTAL ? 2.5 : 2, borderDash: TRAZO_INGRESO[ing] || [],
+});
 
-function opcionesLinea(sufijo, decimales = 2, extra = {}) {
+function opcionesLinea(sufijo, { leyenda = true, compacto = false } = {}) {
   return {
     interaction: { mode: "index", intersect: false },
     scales: {
-      x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: 18 } },
+      x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkipPadding: compacto ? 30 : 18 } },
       y: {
-        grid: { color: css("--gridline") },
-        border: { display: false },
-        ticks: { callback: (v) => fmt(v, decimales > 0 ? 1 : 0) + sufijo },
-        ...extra.y,
+        grid: { color: css("--gridline") }, border: { display: false },
+        ticks: { callback: (v) => fmt(v, 1) + sufijo, maxTicksLimit: compacto ? 4 : 8 },
       },
     },
     plugins: {
-      legend: { position: "top", align: "start", display: extra.leyenda !== false },
+      legend: { position: "top", align: "start", display: leyenda },
       tooltip: {
-        callbacks: { label: (c) => ` ${fmt(c.parsed.y, decimales)}${sufijo}  ${c.dataset.label}` },
+        callbacks: { label: (c) => ` ${fmt(c.parsed.y, 2)}${sufijo}  ${c.dataset.label}` },
         itemSort: (a, b) => b.parsed.y - a.parsed.y,
       },
     },
   };
 }
 
-/** Barras horizontales con color divergente (sube = rojo, baja = azul). */
-function barrasDivergentes(id, etiquetas, valores, sufijo, decimales, referencia = null) {
+/** Barras horizontales divergentes: sube (rojo) / baja (azul) frente a 0 o a una referencia. */
+function barras(id, etiquetas, valores, sufijo, decimales, { referencia = null, nombreRef = "" } = {}) {
   const sube = css("--sube"), baja = css("--baja");
-  const anotacion = {
+  const ref = {
     id: "referencia",
     afterDatasetsDraw(chart) {
       if (referencia == null) return;
@@ -185,21 +246,19 @@ function barrasDivergentes(id, etiquetas, valores, sufijo, decimales, referencia
       ctx.setLineDash([]);
       ctx.fillStyle = css("--text-secondary");
       ctx.font = `12px ${css("--font-sans")}`;
-      ctx.fillText(`Nacional ${fmt(referencia)}${sufijo}`, x + 6, top - 6);
+      ctx.fillText(`${nombreRef} ${fmt(referencia)}${sufijo}`, x + 6, top - 6);
       ctx.restore();
     },
   };
-  return grafico(id, {
+  const minimo = Math.min(0, ...valores.filter((v) => v != null));
+  grafico(`g-${id}`, {
     type: "bar",
     data: {
       labels: etiquetas,
       datasets: [{
         data: valores,
-        backgroundColor: valores.map((v) => (referencia == null ? v >= 0 : v >= referencia) ? sube : baja),
-        borderRadius: 4,
-        borderSkipped: false,
-        barPercentage: 0.8,
-        categoryPercentage: 0.9,
+        backgroundColor: valores.map((v) => (v >= (referencia ?? 0) ? sube : baja)),
+        borderRadius: 4, borderSkipped: false, barPercentage: 0.8, categoryPercentage: 0.9, maxBarThickness: 26,
       }],
     },
     options: {
@@ -207,10 +266,9 @@ function barrasDivergentes(id, etiquetas, valores, sufijo, decimales, referencia
       layout: { padding: { top: referencia != null ? 20 : 0 } },
       scales: {
         x: {
-          grid: { color: css("--gridline") },
-          border: { display: false },
+          grid: { color: css("--gridline") }, border: { display: false },
           ticks: { callback: (v) => fmt(v, 1) + sufijo, maxRotation: 0, autoSkipPadding: 14 },
-          ...(referencia != null ? { min: 0 } : {}),
+          ...(referencia != null && minimo >= 0 ? { min: 0 } : {}),
         },
         y: { grid: { display: false }, ticks: { autoSkip: false, color: css("--text-primary") } },
       },
@@ -219,251 +277,471 @@ function barrasDivergentes(id, etiquetas, valores, sufijo, decimales, referencia
         tooltip: { callbacks: { label: (c) => ` ${fmtSigno(c.parsed.x, decimales)}${sufijo}` } },
       },
     },
-    plugins: [anotacion],
+    plugins: [ref],
   });
 }
 
-const recortar = (texto, n = 38) => (texto.length > n ? texto.slice(0, n - 1) + "…" : texto);
+/* ============================== RESUMEN DEL MES ============================== */
+const datoUltimo = (ciudad, ingreso, cod) => estado.ultimo.datos[ciudad]?.[ingreso]?.[cod];
+const val = (fila, campo) => (fila ? fila[U[campo]] ?? null : null);
+const ciudadMeta = (id) => estado.meta.ciudades.find((c) => c.id === id);
+const nombreCiudad = (id) => ciudadMeta(id).nombre;
 
-/* ---------- Resumen ---------- */
-function pintarResumen() {
-  const R = estado.resumen;
-  const ing = estado.r.ingreso;
-  const d = R.ingresos[ing];
-  const mes = mesLargo(R.fecha);
-
-  // KPIs
-  const cambio = d.anual - d.anual_mes_anterior;
-  const kpis = [
-    { etiqueta: "Inflación anual", valor: fmt(d.anual) + " %",
-      detalle: `${fmtSigno(cambio)} p.p. frente al mes anterior (${fmt(d.anual_mes_anterior)} %)` },
-    { etiqueta: `Variación de ${mes.split(" de ")[0]}`, valor: fmt(d.mensual) + " %",
-      detalle: "Cambio de precios frente al mes anterior" },
-    { etiqueta: "Año corrido", valor: fmt(d.anio_corrido) + " %",
-      detalle: `Desde diciembre de ${+R.fecha.slice(0, 4) - 1}` },
-    { etiqueta: "Hace un año", valor: fmt(d.anual_hace_un_anio) + " %",
-      detalle: `Inflación anual en ${etiquetaMes(`${+R.fecha.slice(0, 4) - 1}-${R.fecha.slice(5)}`)}` },
-  ];
-  $("#kpis").replaceChildren(...kpis.map((k) =>
-    el("div", { class: "kpi" },
-      el("div", { class: "etiqueta", text: `${k.etiqueta} · ${ETIQUETA_INGRESO[ing]}` }),
-      el("div", { class: "valor", text: k.valor }),
-      el("div", { class: "detalle", text: k.detalle }))));
-
-  pintarTendencia();
-
-  // Contribución por división
-  const divs = [...d.divisiones].sort((a, b) => b.contribucion - a.contribucion);
-  $("#sub-divisiones").textContent =
-    `Contribución de cada división a la inflación anual de ${fmt(d.anual)} % (puntos porcentuales).`;
-  barrasDivergentes("g-divisiones", divs.map((x) => recortar(x.nombre)), divs.map((x) => x.contribucion), " p.p.", 2);
-  tabla($("#t-divisiones"), [
-    { titulo: "División", valor: (f) => f.nombre, clase: "nombre" },
-    { titulo: "Peso (%)", valor: (f) => fmt(f.peso), num: true },
-    { titulo: "Var. anual (%)", valor: (f) => fmt(f.anual), num: true },
-    { titulo: "Contribución (p.p.)", valor: (f) => fmt(f.contribucion, 3), num: true },
-  ], divs);
-
-  // Subclases que más aportan
-  const ap = d.contribucion_anual;
-  barrasDivergentes("g-aportes", ap.map((x) => recortar(x.nombre, 30)), ap.map((x) => x.contribucion), " p.p.", 3);
-  tabla($("#t-aportes"), [
-    { titulo: "Subclase", valor: (f) => f.nombre, clase: "nombre" },
-    { titulo: "Var. anual (%)", valor: (f) => fmt(f.anual), num: true },
-    { titulo: "Contribución (p.p.)", valor: (f) => fmt(f.contribucion, 3), num: true },
-    { titulo: "% de la inflación", valor: (f) => fmt(f.participacion, 1), num: true },
-  ], ap);
-
-  const columnasMes = [
-    { titulo: "Subclase", valor: (f) => f.nombre, clase: "nombre" },
-    { titulo: "Mensual (%)", valor: (f) => fmtSigno(f.mensual), num: true },
-    { titulo: "Anual (%)", valor: (f) => fmtSigno(f.anual), num: true },
-    { titulo: "Peso (%)", valor: (f) => fmt(f.peso, 2), num: true },
-  ];
-  tabla($("#t-alzas"), columnasMes, d.alzas_mes);
-  tabla($("#t-bajas"), columnasMes, d.bajas_mes);
+function filtrosResumen() {
+  const r = estado.r;
+  const porCiudad = estado.ultimo.datos[r.ciudad];
+  const selIng = $("#r-ingreso");
+  for (const op of selIng.options) op.disabled = !porCiudad[op.value];
+  if (!porCiudad[r.ingreso]) r.ingreso = TOTAL;
+  selIng.value = r.ingreso;
+  const disponibles = new Set(Object.keys(porCiudad[r.ingreso]));
+  habilitarRubros($("#r-rubro"), disponibles);
+  if (!disponibles.has(r.rubro)) r.rubro = RAIZ;
+  $("#r-rubro").value = r.rubro;
 }
 
-function recorte(fechas, meses) {
-  return meses && fechas.length > meses ? fechas.length - meses : 0;
-}
+async function pintarResumen() {
+  filtrosResumen();
+  const { ciudad, ingreso, rubro: cod } = estado.r;
+  const fecha = estado.ultimo.fecha;
+  const d = datoUltimo(ciudad, ingreso, cod);
 
-function pintarTendencia() {
-  const R = estado.resumen;
-  const fechas = R.ingresos[TOTAL].tendencia.fechas;
-  const desde = recorte(fechas, estado.r.meses);
-  const labels = fechas.slice(desde).map(etiquetaMes);
-  const sets = estado.meta.ingresos.map((ing) => {
-    const t = R.ingresos[ing].tendencia;
-    const porFecha = Object.fromEntries(t.fechas.map((f, i) => [f, t.anual[i]]));
-    return dataset(ing, fechas.slice(desde).map((f) => porFecha[f] ?? null));
-  });
-  grafico("g-tendencia", { type: "line", data: { labels, datasets: sets }, options: opcionesLinea(" %") });
-  tabla($("#t-tendencia"), [
-    { titulo: "Mes", valor: (i) => etiquetaMes(fechas[i]) },
-    ...estado.meta.ingresos.map((ing, j) => ({
-      titulo: ETIQUETA_INGRESO[ing], num: true, valor: (i) => fmt(sets[j].data[i - desde]),
-    })),
-  ], fechas.map((_, i) => i).slice(desde).reverse());
-}
+  $("#r-mes").textContent = capital(mesLargo(fecha));
+  $("#r-seleccion").textContent = `${nombreCiudad(ciudad)} · ${nomIng(ingreso)} · ${nombreRubro(cod)}`;
 
-function pintarBrechas() {
-  const R = estado.resumen;
-  const b = R.brecha_pobres_altos;
-  const desde = recorte(b.fechas, 60);
-  const color = css("--series-2");
-  grafico("g-brecha", {
-    type: "line",
-    data: {
-      labels: b.fechas.slice(desde).map(etiquetaMes),
-      datasets: [{
-        label: "Pobres − ingresos altos", data: b.valores.slice(desde), borderColor: color,
-        backgroundColor: color, borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
-      }],
-    },
-    options: opcionesLinea(" p.p.", 2, { leyenda: false }),
-  });
-  tabla($("#t-brecha"), [
-    { titulo: "Mes", valor: (i) => etiquetaMes(b.fechas[i]) },
-    { titulo: "Brecha (p.p.)", valor: (i) => fmtSigno(b.valores[i]), num: true },
-  ], b.fechas.map((_, i) => i).reverse());
-
-  const bd = R.brecha_pobres_altos_divisiones;
-  barrasDivergentes("g-brecha-div", bd.map((x) => recortar(x.nombre)), bd.map((x) => x.brecha), " p.p.", 2);
-  tabla($("#t-brecha-div"), [
-    { titulo: "División", valor: (f) => f.nombre, clase: "nombre" },
-    { titulo: "Pobres (%)", valor: (f) => fmt(f.pobres), num: true },
-    { titulo: "Ingresos altos (%)", valor: (f) => fmt(f.altos), num: true },
-    { titulo: "Brecha (p.p.)", valor: (f) => fmtSigno(f.brecha), num: true },
-  ], bd);
-
-  const cs = R.ciudades;
-  const nacional = R.ingresos[TOTAL].anual;
-  $("#sub-ciudades").textContent =
-    `Total de ingresos, ${mesLargo(R.fecha)}. Rojo: por encima del promedio nacional (${fmt(nacional)} %); azul: por debajo.`;
-  barrasDivergentes("g-ciudades", cs.map((x) => x.nombre), cs.map((x) => x.anual), " %", 2, nacional);
-  tabla($("#t-ciudades"), [
-    { titulo: "Ciudad", valor: (f) => f.nombre },
-    { titulo: "Anual (%)", valor: (f) => fmt(f.anual), num: true },
-    { titulo: "Mensual (%)", valor: (f) => fmt(f.mensual), num: true },
-    { titulo: "Diferencia con nacional (p.p.)", valor: (f) => fmtSigno(f.brecha), num: true },
-    { titulo: "Cambio vs. mes anterior (p.p.)", valor: (f) => fmtSigno(f.cambio_mes), num: true },
-    { titulo: "Cambio vs. hace un año (p.p.)", valor: (f) => fmtSigno(f.cambio_anio), num: true },
-  ], cs);
-}
-
-/* ---------- Consulta ---------- */
-function variaciones(indices, fechas, medida) {
-  if (medida === "indice") return indices;
-  const pos = Object.fromEntries(fechas.map((f, i) => [f, i]));
-  return indices.map((v, i) => {
-    let j;
-    if (medida === "mensual") j = i - 1;
-    else if (medida === "anual") j = i - 12;
-    else j = pos[`${+fechas[i].slice(0, 4) - 1}-12`];
-    const base = j == null || j < 0 ? null : indices[j];
-    return v == null || base == null ? null : 100 * (v / base - 1);
-  });
-}
-
-function opcionesRubro() {
-  const rubros = estado.meta.rubros;
-  const sel = $("#c-rubro");
-  const sangria = ["", "", "  ", "    ", "      "];
-  sel.replaceChildren();
-  let grupo = null;
-  for (const [cod, [nombre, nivel]] of Object.entries(rubros)) {
-    if (nivel === 0) { sel.append(el("option", { value: cod, text: "Total de la canasta" })); continue; }
-    if (nivel === 1) {
-      grupo = el("optgroup", { label: nombre });
-      sel.append(grupo);
-    }
-    grupo.append(el("option", { value: cod, text: sangria[nivel] + nombre }));
-  }
-  sel.value = estado.c.rubro;
-}
-
-async function pintarConsulta() {
-  const c = estado.c;
-  const meta = estado.meta;
-  const ciudad = meta.ciudades.find((x) => x.id === c.ciudad);
-  $("#c-lienzo").classList.add("cargando");
-  if (!estado.series[c.ciudad]) estado.series[c.ciudad] = await cargar(`data/series/${c.ciudad}.json`);
-  $("#c-lienzo").classList.remove("cargando");
-  const datos = estado.series[c.ciudad].series;
-
-  // Rubros disponibles en la ciudad (las ciudades pequeñas solo tienen el total)
-  const disponibles = new Set(Object.keys(datos[TOTAL] || {}));
-  for (const op of $("#c-rubro").querySelectorAll("option")) op.disabled = !disponibles.has(op.value);
-  if (!disponibles.has(c.rubro)) { c.rubro = "00000000"; $("#c-rubro").value = c.rubro; }
-
-  const fechas = meta.fechas;
-  const m = MEDIDAS[c.medida];
-  const ingresos = meta.ingresos.filter((ing) => datos[ing]?.[c.rubro]);
-  const series = ingresos.map((ing) => variaciones(datos[ing][c.rubro], fechas, c.medida));
-  // Empieza en el primer mes con dato (la variación anual no existe en 2019)
-  const primero = Math.min(...series.map((s) => s.findIndex((v) => v != null)).filter((i) => i >= 0));
-  const desde = Math.max(recorte(fechas, c.meses), Number.isFinite(primero) ? primero : 0);
-
-  const nombreRubro = c.rubro === "00000000" ? "Total de la canasta" : meta.rubros[c.rubro][0];
-  $("#c-titulo").textContent = `${nombreRubro} · ${ciudad.nombre}`;
-  $("#c-sub").textContent = `${m.nombre}. ` + (ingresos.length > 1
-    ? "Haga clic en un nivel de ingreso de la leyenda para ocultarlo o mostrarlo." : "");
-
-  const aviso = $("#c-aviso");
-  if (!ciudad.detalle) {
+  const aviso = $("#r-aviso");
+  const meta = ciudadMeta(ciudad);
+  if (!meta.detalle) {
     aviso.hidden = false;
-    aviso.textContent = `Para ${ciudad.nombre} el DANE solo publica el índice total (sin rubros ni niveles de ingreso).`;
-  } else if (c.ciudad !== "nacional" && ingresos.length > 1) {
+    aviso.textContent = `Para ${meta.nombre} el DANE solo publica el índice total (sin rubros ni niveles de ingreso).`;
+  } else if (ciudad !== "nacional" && ingreso !== TOTAL) {
     aviso.hidden = false;
     aviso.textContent = "Por ciudad, los niveles de ingreso son un dato de consulta del DANE, no un dominio oficial de difusión: úselos con cautela.";
   } else aviso.hidden = true;
 
-  const sufijo = c.medida === "indice" ? "" : " %";
-  grafico("g-consulta", {
+  const anioPrev = `${+fecha.slice(0, 4) - 1}`;
+  const va = val(d, "va"), vaPrev = val(d, "va_prev");
+  const kpis = [
+    { etiqueta: "Inflación anual", valor: va,
+      detalle: vaPrev == null ? "" : `${fmtSigno(va - vaPrev)} p.p. frente al mes anterior (${fmt(vaPrev)} %)` },
+    { etiqueta: `Variación de ${MESES_LARGOS[+fecha.slice(5) - 1]}`, valor: val(d, "vm"),
+      detalle: "Cambio de precios frente al mes anterior" },
+    { etiqueta: "Año corrido", valor: val(d, "vc"), detalle: `Desde diciembre de ${anioPrev}` },
+    { etiqueta: "Hace un año", valor: val(d, "va_12"),
+      detalle: `Inflación anual en ${etiquetaMes(`${anioPrev}-${fecha.slice(5)}`)}` },
+  ];
+  $("#kpis").replaceChildren(...kpis.map((k) =>
+    el("div", { class: "kpi" },
+      el("div", { class: "etiqueta", text: k.etiqueta }),
+      el("div", { class: "valor", text: fmt(k.valor) + " %" }),
+      el("div", { class: "detalle", text: k.detalle }))));
+
+  pintarComponentes(d);
+  pintarSubclases();
+  pintarBrechaComponentes();
+  pintarCiudades();
+  await pintarTendenciaYBrecha();
+}
+
+function pintarComponentes(d) {
+  const { ciudad, ingreso, rubro: cod } = estado.r;
+  const nacional = ciudad === "nacional";
+  const comp = hijos(cod).map((c) => ({ c, f: datoUltimo(ciudad, ingreso, c) })).filter((x) => x.f && val(x.f, "va") != null);
+  const nom = nombreRubro(cod);
+  if (vacio("componentes", comp.length ? null : `${nom} no tiene subdivisiones con dato.`)) {
+    $("#h-componentes").textContent = "Componentes";
+    $("#sub-componentes").textContent = "";
+    $("#t-componentes").replaceChildren();
+    return;
+  }
+  // Contribuciones: solo nacional y para hijos del total o de una división (pesos precisos)
+  const conContrib = nacional && rubro(cod)[1] <= 1 && comp.every((x) => val(x.f, "ca") != null);
+  const filas = comp.map((x) => ({ nombre: nombreRubro(x.c), va: val(x.f, "va"), w: val(x.f, "w"), ca: val(x.f, "ca") }))
+    .sort((a, b) => (conContrib ? b.ca - a.ca : b.va - a.va));
+  if (conContrib) {
+    $("#h-componentes").textContent = cod === RAIZ ? "¿Qué explica la inflación anual?" : `¿Qué explica la variación de ${nom}?`;
+    $("#sub-componentes").textContent =
+      `Contribución de cada una de sus ${nivelHijos(cod)} a la variación anual de ${fmt(val(d, "va"))} % (puntos porcentuales).`;
+    barras("componentes", filas.map((f) => recortar(f.nombre)), filas.map((f) => f.ca), " p.p.", 2);
+  } else {
+    $("#h-componentes").textContent = `${capital(nivelHijos(cod))} de ${nom}`;
+    $("#sub-componentes").textContent = `Variación anual de cada componente (%). Rojo: por encima del rubro (${fmt(val(d, "va"))} %); azul: por debajo.` +
+      (nacional ? " Por debajo de las divisiones, los ponderadores publicados no alcanzan para calcular contribuciones."
+        : " Las contribuciones solo existen para el nacional (no hay ponderadores por ciudad).");
+    barras("componentes", filas.map((f) => recortar(f.nombre)), filas.map((f) => f.va), " %", 2,
+      { referencia: val(d, "va"), nombreRef: recortar(nom, 24) });
+  }
+  tabla($("#t-componentes"), [
+    { titulo: "Componente", valor: (f) => f.nombre, clase: "nombre" },
+    ...(nacional ? [{ titulo: "Peso (%)", valor: (f) => fmt(f.w), num: true }] : []),
+    { titulo: "Var. anual (%)", valor: (f) => fmt(f.va), num: true },
+    ...(conContrib ? [{ titulo: "Contribución (p.p.)", valor: (f) => fmt(f.ca, 3), num: true }] : []),
+  ], filas);
+}
+
+function pintarSubclases() {
+  const { ciudad, ingreso, rubro: cod } = estado.r;
+  const nacional = ciudad === "nacional";
+  const subs = subclasesDe(cod)
+    .map((c) => ({ c, f: datoUltimo(ciudad, ingreso, c) }))
+    .filter((x) => x.f)
+    .map((x) => ({ nombre: nombreRubro(x.c), vm: val(x.f, "vm"), va: val(x.f, "va"), w: val(x.f, "w"), ct: val(x.f, "ct") }));
+  const dentro = cod === RAIZ ? "" : ` de ${nombreRubro(cod)}`;
+
+  if (nacional) {
+    const top = subs.filter((s) => s.ct != null).sort((a, b) => b.ct - a.ct).slice(0, 10);
+    $("#h-aportes").textContent = `Las ${top.length} subclases${dentro} que más aportan`;
+    $("#sub-aportes").textContent = `Contribución a la inflación anual${ingreso === TOTAL ? "" : ` de los hogares ${nomIng(ingreso).toLowerCase()}`} (p.p.).`;
+    if (!vacio("aportes", top.length ? null : "Sin subclases con dato.")) {
+      barras("aportes", top.map((s) => recortar(s.nombre, 30)), top.map((s) => s.ct), " p.p.", 3);
+    }
+    tabla($("#t-aportes"), [
+      { titulo: "Subclase", valor: (f) => f.nombre, clase: "nombre" },
+      { titulo: "Peso (%)", valor: (f) => fmt(f.w), num: true },
+      { titulo: "Var. anual (%)", valor: (f) => fmt(f.va), num: true },
+      { titulo: "Contribución (p.p.)", valor: (f) => fmt(f.ct, 3), num: true },
+    ], top);
+  } else {
+    const top = subs.filter((s) => s.va != null).sort((a, b) => b.va - a.va).slice(0, 10);
+    $("#h-aportes").textContent = `Las ${top.length} subclases${dentro} que más subieron en el año`;
+    $("#sub-aportes").textContent = "Variación anual (%). Las contribuciones solo existen para el nacional.";
+    if (!vacio("aportes", top.length ? null : "Sin subclases con dato.")) {
+      barras("aportes", top.map((s) => recortar(s.nombre, 30)), top.map((s) => s.va), " %", 2);
+    }
+    tabla($("#t-aportes"), [
+      { titulo: "Subclase", valor: (f) => f.nombre, clase: "nombre" },
+      { titulo: "Var. anual (%)", valor: (f) => fmt(f.va), num: true },
+      { titulo: "Var. mensual (%)", valor: (f) => fmt(f.vm), num: true },
+    ], top);
+  }
+
+  const columnas = [
+    { titulo: "Subclase", valor: (f) => f.nombre, clase: "nombre" },
+    { titulo: "Mensual (%)", valor: (f) => fmtSigno(f.vm), num: true },
+    { titulo: "Anual (%)", valor: (f) => fmtSigno(f.va), num: true },
+    ...(nacional ? [{ titulo: "Peso (%)", valor: (f) => fmt(f.w), num: true }] : []),
+  ];
+  const conMes = subs.filter((s) => s.vm != null);
+  const n = Math.min(10, Math.ceil(conMes.length / 2));
+  $("#sub-alzas").textContent = `Variación mensual (%) de las subclases${dentro}.`;
+  $("#sub-bajas").textContent = `Variación mensual (%) de las subclases${dentro}.`;
+  tabla($("#t-alzas"), columnas, [...conMes].sort((a, b) => b.vm - a.vm).slice(0, n));
+  tabla($("#t-bajas"), columnas, [...conMes].sort((a, b) => a.vm - b.vm).slice(0, n));
+}
+
+function pintarBrechaComponentes() {
+  const { ciudad, rubro: cod } = estado.r;
+  const comp = hijos(cod);
+  const filas = comp.map((c) => {
+    const p = val(datoUltimo(ciudad, "Pobres", c), "va");
+    const a = val(datoUltimo(ciudad, "Ingresos Altos", c), "va");
+    return { nombre: nombreRubro(c), p, a, b: p != null && a != null ? p - a : null };
+  }).filter((f) => f.b != null).sort((x, y) => y.b - x.b);
+  $("#sub-brecha-comp").textContent = comp.length
+    ? `Inflación anual de hogares pobres menos la de ingresos altos, por ${nivelHijo(cod)} de ${nombreRubro(cod)} (p.p.).` : "";
+  const msg = !comp.length ? `${nombreRubro(cod)} no tiene subdivisiones.`
+    : !filas.length ? `No hay datos por nivel de ingreso para ${nombreCiudad(ciudad)}.` : null;
+  if (vacio("brecha-comp", msg)) { $("#t-brecha-comp").replaceChildren(); return; }
+  barras("brecha-comp", filas.map((f) => recortar(f.nombre)), filas.map((f) => f.b), " p.p.", 2);
+  tabla($("#t-brecha-comp"), [
+    { titulo: "Componente", valor: (f) => f.nombre, clase: "nombre" },
+    { titulo: "Pobres (%)", valor: (f) => fmt(f.p), num: true },
+    { titulo: "Ingresos altos (%)", valor: (f) => fmt(f.a), num: true },
+    { titulo: "Brecha (p.p.)", valor: (f) => fmtSigno(f.b), num: true },
+  ], filas);
+}
+
+function pintarCiudades() {
+  const { ciudad, ingreso, rubro: cod } = estado.r;
+  const filas = estado.meta.ciudades
+    .filter((c) => c.id !== "nacional")
+    .map((c) => ({ id: c.id, nombre: c.nombre, f: datoUltimo(c.id, ingreso, cod) }))
+    .filter((x) => val(x.f, "va") != null)
+    .map((x) => ({ ...x, va: val(x.f, "va"), vm: val(x.f, "vm"), va_prev: val(x.f, "va_prev") }))
+    .sort((a, b) => b.va - a.va);
+  const nac = val(datoUltimo("nacional", ingreso, cod), "va");
+  $("#sub-ciudades").textContent =
+    `${nombreRubro(cod)} · ${nomIng(ingreso)}. Rojo: por encima del nacional (${fmt(nac)} %); azul: por debajo.` +
+    (ciudad !== "nacional" ? " La ciudad elegida aparece marcada con ●." : "") +
+    (filas.length < 23 ? ` Solo ciudades con dato publicado (${filas.length}).` : "");
+  $("#l-ciudades").style.height = `${Math.max(220, filas.length * 24 + 70)}px`;
+  barras("ciudades", filas.map((f) => (f.id === ciudad ? "● " : "") + f.nombre), filas.map((f) => f.va), " %", 2,
+    { referencia: nac, nombreRef: "Nacional" });
+  tabla($("#t-ciudades"), [
+    { titulo: "Ciudad", valor: (f) => f.nombre },
+    { titulo: "Anual (%)", valor: (f) => fmt(f.va), num: true },
+    { titulo: "Mensual (%)", valor: (f) => fmt(f.vm), num: true },
+    { titulo: "Diferencia con nacional (p.p.)", valor: (f) => fmtSigno(nac == null ? null : f.va - nac), num: true },
+    { titulo: "Anual mes anterior (%)", valor: (f) => fmt(f.va_prev), num: true },
+  ], filas);
+}
+
+async function pintarTendenciaYBrecha() {
+  const { ciudad, rubro: cod, meses } = estado.r;
+  const datos = await serie(ciudad);
+  if (ciudad !== estado.r.ciudad || cod !== estado.r.rubro) return; // el filtro cambió mientras cargaba
+  const fechas = estado.meta.fechas;
+  const ingresos = estado.meta.ingresos.filter((i) => datos[i]?.[cod]);
+  const anual = ingresos.map((i) => variaciones(datos[i][cod], fechas, "anual"));
+  const desde = Math.max(recorte(fechas.length, meses), primerDato(anual));
+
+  $("#sub-tendencia").textContent = `Variación frente al mismo mes del año anterior (%) · ${nombreCiudad(ciudad)} · ${nombreRubro(cod)}.`;
+  if (!vacio("tendencia", ingresos.length ? null : "Sin datos.")) {
+    grafico("g-tendencia", {
+      type: "line",
+      data: { labels: fechas.slice(desde).map(etiquetaMes), datasets: ingresos.map((i, j) => lineaIngreso(i, anual[j].slice(desde))) },
+      options: opcionesLinea(" %", { leyenda: ingresos.length > 1 }),
+    });
+  }
+  tabla($("#t-tendencia"), [
+    { titulo: "Mes", valor: (i) => etiquetaMes(fechas[i]) },
+    ...ingresos.map((ing, j) => ({ titulo: ETIQUETA_INGRESO[ing], num: true, valor: (i) => fmt(anual[j][i]) })),
+  ], fechas.map((_, i) => i).slice(desde).reverse());
+
+  // Brecha pobres - altos en el tiempo (últimos 5 años)
+  const p = variaciones(datos["Pobres"]?.[cod], fechas, "anual");
+  const a = variaciones(datos["Ingresos Altos"]?.[cod], fechas, "anual");
+  if (vacio("brecha", p && a ? null : `No hay datos por nivel de ingreso para ${nombreCiudad(ciudad)}${cod === RAIZ ? "" : " en este rubro"}.`)) {
+    $("#t-brecha").replaceChildren();
+    return;
+  }
+  const b = p.map((v, i) => (v != null && a[i] != null ? v - a[i] : null));
+  const desdeB = Math.max(recorte(fechas.length, 60), primerDato([b]));
+  grafico("g-brecha", {
     type: "line",
     data: {
-      labels: fechas.slice(desde).map(etiquetaMes),
-      datasets: ingresos.map((ing, j) => dataset(ing, series[j].slice(desde))),
+      labels: fechas.slice(desdeB).map(etiquetaMes),
+      datasets: [linea("Pobres − ingresos altos", b.slice(desdeB), css("--series-2"))],
     },
-    options: opcionesLinea(sufijo, m.decimales),
+    options: opcionesLinea(" p.p.", { leyenda: false }),
+  });
+  tabla($("#t-brecha"), [
+    { titulo: "Mes", valor: (i) => etiquetaMes(fechas[i]) },
+    { titulo: "Brecha (p.p.)", valor: (i) => fmtSigno(b[i]), num: true },
+  ], fechas.map((_, i) => i).slice(desdeB).reverse());
+}
+
+/* ================================ HISTÓRICO ================================ */
+function colorCiudad(id) {
+  if (!estado.slotCiudad[id]) {
+    const usados = new Set(Object.values(estado.slotCiudad));
+    for (let s = 1; s <= MAX_CIUDADES; s++) if (!usados.has(s)) { estado.slotCiudad[id] = s; break; }
+  }
+  return css(`--series-${estado.slotCiudad[id]}`);
+}
+
+/** Selector múltiple con casillas dentro de <details>. */
+function multiselector(id, opciones, seleccion, { max = Infinity, alCambiar }) {
+  const caja = $(`#${id}`);
+  const lista = caja.querySelector(".multi-lista");
+  const resumen = caja.querySelector("summary");
+  const pintar = () => {
+    const sel = seleccion();
+    const nombres = opciones.filter((o) => sel.includes(o.valor)).map((o) => o.texto);
+    resumen.textContent = nombres.length <= 2 ? nombres.join(", ") : `${nombres[0]} y ${nombres.length - 1} más`;
+    for (const inp of lista.querySelectorAll("input")) {
+      inp.checked = sel.includes(inp.value);
+      inp.disabled = !inp.checked && sel.length >= max;
+      inp.parentElement.classList.toggle("deshabilitada", inp.disabled);
+    }
+  };
+  lista.replaceChildren();
+  const acciones = el("div", { class: "acciones-multi" });
+  if (max === Infinity) acciones.append(el("button", { type: "button", "data-accion": "todos", text: "Todos" }));
+  acciones.append(el("button", { type: "button", "data-accion": "primero", text: "Solo el primero" }));
+  lista.append(acciones);
+  for (const o of opciones) {
+    lista.append(el("label", {}, el("input", { type: "checkbox", value: o.valor }), document.createTextNode(o.texto)));
+  }
+  lista.addEventListener("change", (e) => {
+    const marcadas = [...lista.querySelectorAll("input:checked")].map((i) => i.value);
+    if (!marcadas.length) { e.target.checked = true; return; } // siempre al menos una opción
+    // Conserva el orden de elección: las nuevas van al final (la primera es la referencia)
+    const antes = seleccion().filter((v) => marcadas.includes(v));
+    alCambiar([...antes, ...marcadas.filter((v) => !antes.includes(v))]);
+    pintar();
+  });
+  acciones.addEventListener("click", (e) => {
+    const accion = e.target.dataset.accion;
+    if (!accion) return;
+    alCambiar(accion === "todos" ? opciones.map((o) => o.valor).slice(0, max) : seleccion().slice(0, 1));
+    pintar();
+  });
+  document.addEventListener("click", (e) => { if (!caja.contains(e.target)) caja.open = false; });
+  return { pintar };
+}
+
+async function pintarHistorico() {
+  const h = estado.h;
+  const fechas = estado.meta.fechas;
+  const med = MEDIDAS[h.medida];
+  $("#panel-historico").classList.add("cargando");
+  const datos = Object.fromEntries(await Promise.all(h.ciudades.map(async (c) => [c, await serie(c)])));
+  $("#panel-historico").classList.remove("cargando");
+
+  // Referencias: lo que fija cada gráfico es la primera opción elegida en el filtro
+  const refCiudad = h.ciudades[0];
+  const refIngreso = h.ingresos.includes(TOTAL) ? TOTAL : h.ingresos[0];
+
+  const disponibles = new Set(Object.keys(datos[refCiudad][TOTAL] || {}));
+  habilitarRubros($("#h-rubro"), disponibles);
+  if (!disponibles.has(h.rubro)) { h.rubro = RAIZ; $("#h-rubro").value = RAIZ; }
+  const cod = h.rubro;
+  const nom = nombreRubro(cod);
+
+  $("#h-referencia").textContent = h.ciudades.length > 1 || h.ingresos.length > 1
+    ? `Con varias opciones elegidas: por nivel de ingreso y por rubro se muestra ${nombreCiudad(refCiudad)} (la primera ciudad elegida); por ciudad y por rubro, ${nomIng(refIngreso)}.`
+    : "";
+  const avisos = [];
+  if (h.ciudades.some((c) => c !== "nacional") && h.ingresos.some((i) => i !== TOTAL)) {
+    avisos.push("Por ciudad, los niveles de ingreso son un dato de consulta del DANE, no un dominio oficial de difusión.");
+  }
+
+  const s = (ciudad, ingreso, c, medida = h.medida) => variaciones(datos[ciudad]?.[ingreso]?.[c], fechas, medida);
+  const desdeDe = (series) => Math.max(recorte(fechas.length, h.meses), primerDato(series));
+
+  // 1. Por ciudad
+  const conDato = h.ciudades.filter((c) => s(c, refIngreso, cod));
+  const sinDato = h.ciudades.filter((c) => !conDato.includes(c));
+  if (sinDato.length) avisos.push(`Sin dato de ${nom} (${nomIng(refIngreso)}) para: ${sinDato.map(nombreCiudad).join(", ")}.`);
+  const sC = conDato.map((c) => s(c, refIngreso, cod));
+  const dC = desdeDe(sC);
+  $("#h-t-ciudades").textContent = conDato.length === 1 ? `Por ciudad: ${nombreCiudad(conDato[0])}` : "Por ciudad";
+  $("#h-s-ciudades").textContent = `${med.nombre} · ${nom} · ${nomIng(refIngreso)}.`;
+  grafico("g-h-ciudades", {
+    type: "line",
+    data: { labels: fechas.slice(dC).map(etiquetaMes), datasets: conDato.map((c, j) => linea(nombreCiudad(c), sC[j].slice(dC), colorCiudad(c))) },
+    options: opcionesLinea(med.sufijo, { leyenda: conDato.length > 1 }),
   });
 
-  const filas = fechas.map((_, i) => i).slice(desde).reverse()
-    .filter((i) => series.some((s) => s[i] != null));
-  tabla($("#t-consulta"), [
-    { titulo: "Mes", valor: (i) => etiquetaMes(fechas[i]) },
-    ...ingresos.map((ing, j) => ({
-      titulo: ETIQUETA_INGRESO[ing], num: true, valor: (i) => fmt(series[j][i], m.decimales),
-      color: () => css(SLOT_INGRESO[ing]),
-    })),
-  ], filas);
+  // 2. Por nivel de ingreso
+  const ingresos = estado.meta.ingresos.filter((i) => h.ingresos.includes(i) && s(refCiudad, i, cod));
+  const sI = ingresos.map((i) => s(refCiudad, i, cod));
+  const dI = desdeDe(sI);
+  $("#h-s-ingresos").textContent = `${med.nombre} · ${nombreCiudad(refCiudad)} · ${nom}.`;
+  if (!vacio("h-ingresos", ingresos.length ? null : `No hay datos por nivel de ingreso para ${nombreCiudad(refCiudad)}.`)) {
+    grafico("g-h-ingresos", {
+      type: "line",
+      data: { labels: fechas.slice(dI).map(etiquetaMes), datasets: ingresos.map((i, j) => lineaIngreso(i, sI[j].slice(dI))) },
+      options: opcionesLinea(med.sufijo, { leyenda: ingresos.length > 1 }),
+    });
+  }
 
-  // CSV con todas las medidas de la selección (toda la historia)
-  $("#c-csv").onclick = () => {
-    const cab = ["fecha", "ciudad", "codigo", "rubro", "nivel_ingresos", "numero_indice",
+  // 3. Por rubro: un panel por componente (cascada) con el rubro elegido como referencia gris
+  const comp = hijos(cod).filter((c) => s(refCiudad, refIngreso, c));
+  const contenedor = $("#g-h-rubros");
+  for (const k of Object.keys(estado.graficos)) if (k.startsWith("m-")) { estado.graficos[k].destroy(); delete estado.graficos[k]; }
+  contenedor.replaceChildren();
+  $("#h-t-rubros").textContent = comp.length ? `Por rubro: ${nivelHijos(cod)} de ${nom}` : "Por rubro";
+  $("#h-s-rubros").textContent = comp.length
+    ? `${med.nombre} · ${nombreCiudad(refCiudad)} · ${nomIng(refIngreso)}. La línea gris punteada es ${nom}. Todos los paneles usan la misma escala.` : "";
+  const vr = $("#v-h-rubros");
+  vr.hidden = comp.length > 0;
+  vr.textContent = comp.length ? "" : `${nom} no tiene subdivisiones con dato para ${nombreCiudad(refCiudad)}. Elija un rubro más agregado.`;
+  if (comp.length) {
+    const padre = s(refCiudad, refIngreso, cod);
+    const sR = comp.map((c) => s(refCiudad, refIngreso, c));
+    const dR = desdeDe([padre, ...sR]);
+    const todos = [padre, ...sR].flatMap((x) => x.slice(dR)).filter((v) => v != null);
+    const yMin = Math.min(...todos), yMax = Math.max(...todos);
+    const ultimaFecha = fechas.at(-1);
+    comp.forEach((c, j) => {
+      const canvas = el("canvas", { id: `m-${c}`, "aria-label": nombreRubro(c) });
+      contenedor.append(el("div", { class: "multiple" },
+        el("h3", { text: nombreRubro(c) }),
+        el("p", { class: "ultimo", text: `${etiquetaMes(ultimaFecha)}: ${fmt(sR[j].at(-1))}${med.sufijo}` }),
+        el("div", { class: "lienzo" }, canvas)));
+      const op = opcionesLinea(med.sufijo, { leyenda: false, compacto: true });
+      // Misma escala en todos los paneles, con topes redondos
+      const paso = Math.pow(10, Math.floor(Math.log10(Math.max(yMax - yMin, 1e-6)))) / 2;
+      op.scales.y.min = Math.floor(yMin / paso) * paso;
+      op.scales.y.max = Math.ceil(yMax / paso) * paso;
+      grafico(canvas, {
+        type: "line",
+        data: {
+          labels: fechas.slice(dR).map(etiquetaMes),
+          datasets: [
+            linea(nombreRubro(c), sR[j].slice(dR), css("--series-1")),
+            linea(nom, padre.slice(dR), css("--text-muted"), { borderWidth: 1.5, borderDash: [4, 3], pointHoverRadius: 0 }),
+          ],
+        },
+        options: op,
+      });
+    });
+  }
+
+  // 4. Mapa de calor de la variación mensual (año x mes)
+  $("#h-s-calor").textContent = `Variación mensual (%) · ${nombreCiudad(refCiudad)} · ${nomIng(refIngreso)} · ${nom}. Rojo: subió; azul: bajó.`;
+  pintarCalor(s(refCiudad, refIngreso, cod, "mensual"), fechas);
+
+  // 5. Tabla y CSV
+  const columnas = [];
+  for (const c of conDato) for (const i of estado.meta.ingresos.filter((x) => h.ingresos.includes(x))) {
+    const v = s(c, i, cod);
+    if (v) columnas.push({ titulo: `${nombreCiudad(c)} · ${ETIQUETA_INGRESO[i]}`, v });
+  }
+  const dT = desdeDe(columnas.map((x) => x.v));
+  $("#h-s-datos").textContent = `${med.nombre} · ${nom}. El CSV trae el índice y las tres variaciones de todas las combinaciones elegidas, desde 2019.`;
+  tabla($("#t-historico"), [
+    { titulo: "Mes", valor: (i) => etiquetaMes(fechas[i]) },
+    ...columnas.map((col) => ({ titulo: col.titulo, num: true, valor: (i) => fmt(col.v[i]) })),
+  ], fechas.map((_, i) => i).slice(dT).reverse().filter((i) => columnas.some((col) => col.v[i] != null)));
+
+  $("#h-csv").onclick = () => {
+    const cab = ["fecha", "ciudad", "nivel_ingresos", "codigo", "rubro", "numero_indice",
       "variacion_mensual", "variacion_anual", "variacion_anio_corrido"];
+    const q = (t) => `"${String(t).replaceAll('"', "'")}"`;
+    const r4 = (x) => (x == null ? "" : x.toFixed(4));
     const lineas = [cab.join(",")];
-    for (const ing of ingresos) {
-      const idx = datos[ing][c.rubro];
-      const vm = variaciones(idx, fechas, "mensual");
-      const va = variaciones(idx, fechas, "anual");
-      const vc = variaciones(idx, fechas, "corrido");
-      fechas.forEach((f, i) => {
-        if (idx[i] == null) return;
-        const r4 = (x) => (x == null ? "" : x.toFixed(4));
-        lineas.push([f, `"${ciudad.nombre}"`, c.rubro, `"${nombreRubro.replaceAll('"', "'")}"`, `"${ing}"`,
-          idx[i], r4(vm[i]), r4(va[i]), r4(vc[i])].join(","));
+    for (const c of conDato) for (const i of h.ingresos) {
+      const idx = datos[c]?.[i]?.[cod];
+      if (!idx) continue;
+      const [vm, va, vc] = ["mensual", "anual", "corrido"].map((m) => variaciones(idx, fechas, m));
+      fechas.forEach((f, k) => {
+        if (idx[k] == null) return;
+        lineas.push([f, q(nombreCiudad(c)), q(i), cod, q(nom), idx[k], r4(vm[k]), r4(va[k]), r4(vc[k])].join(","));
       });
     }
     const blob = new Blob(["﻿" + lineas.join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = el("a", { href: URL.createObjectURL(blob), download: `ipc_${c.ciudad}_${c.rubro}.csv` });
+    const a = el("a", { href: URL.createObjectURL(blob), download: `ipc_${cod}.csv` });
     a.click();
     URL.revokeObjectURL(a.href);
   };
+
+  const aviso = $("#h-aviso");
+  aviso.hidden = !avisos.length;
+  aviso.textContent = avisos.join(" ");
 }
 
-/* ---------- controles ---------- */
+function pintarCalor(vm, fechas) {
+  const cont = $("#t-calor");
+  if (!vm) { cont.replaceChildren(el("p", { class: "vacio", text: "Sin datos." })); return; }
+  const anios = [...new Set(fechas.slice(1).map((f) => f.slice(0, 4)))].reverse();
+  const abs = vm.filter((v) => v != null).map(Math.abs).sort((a, b) => a - b);
+  const tope = abs[Math.floor(abs.length * 0.95)] || 1; // los extremos se saturan
+  const color = (v) => {
+    if (v == null) return "";
+    const t = Math.min(1, Math.abs(v) / tope);
+    return `background: color-mix(in oklab, var(${v >= 0 ? "--sube" : "--baja"}) ${Math.round(t * 100)}%, var(--neutro));` +
+      (t > 0.6 ? "color:#fff;" : "");
+  };
+  const pos = Object.fromEntries(fechas.map((f, i) => [f, i]));
+  const filas = anios.map((a) => ({ a, v: MESES.map((_, m) => vm[pos[`${a}-${String(m + 1).padStart(2, "0")}`]] ?? null) }));
+  tabla(cont, [
+    { titulo: "Año", valor: (f) => f.a },
+    ...MESES.map((m, k) => ({
+      titulo: m, clase: "celda",
+      valor: (f) => (f.v[k] == null ? "" : fmt(f.v[k], 1)),
+      estilo: (f) => color(f.v[k]),
+    })),
+  ], filas);
+  cont.append(el("div", { class: "leyenda-calor" },
+    document.createTextNode(`−${fmt(tope, 1)} %`),
+    el("span", { class: "rampa", style: "background: linear-gradient(90deg, var(--baja), var(--neutro), var(--sube));" }),
+    document.createTextNode(`+${fmt(tope, 1)} % o más`)));
+}
+
+/* ================================ controles ================================ */
 function segmentado(selector, alCambiar) {
   const grupo = $(selector);
   grupo.addEventListener("click", (e) => {
@@ -482,42 +760,68 @@ function pestanas() {
       t.setAttribute("aria-selected", String(activo));
       document.getElementById(t.getAttribute("aria-controls")).hidden = !activo;
     }
-    if (tab.id === "tab-consulta" && !estado.graficos["g-consulta"]) pintarConsulta();
-    history.replaceState(null, "", tab.id === "tab-consulta" ? "#consulta" : location.pathname);
+    if (tab.id === "tab-historico" && !estado.graficos["g-h-ciudades"]) pintarHistorico();
+    history.replaceState(null, "", location.pathname + location.search + (tab.id === "tab-historico" ? "#historico" : ""));
   };
   for (const t of tabs) t.addEventListener("click", () => mostrar(t));
-  if (location.hash === "#consulta") mostrar($("#tab-consulta"));
+  if (location.hash === "#historico" || location.hash === "#consulta") mostrar($("#tab-historico"));
 }
 
 function pintarTodo() {
   estiloBase();
   pintarResumen();
-  pintarBrechas();
-  if (!$("#panel-consulta").hidden) pintarConsulta();
+  if (!$("#panel-historico").hidden) pintarHistorico();
 }
 
 async function iniciar() {
   try {
-    [estado.meta, estado.resumen] = await Promise.all([cargar("data/meta.json"), cargar("data/resumen.json")]);
+    [estado.meta, estado.ultimo] = await Promise.all([cargar("data/meta.json"), cargar("data/ultimo.json")]);
   } catch (e) {
     $("#corte").textContent = "No se pudieron cargar los datos. Intente de nuevo más tarde.";
     throw e;
   }
   const meta = estado.meta;
   $("#corte").textContent = `Último dato: ${mesLargo(meta.ultimo)} · Fuente: ${meta.fuente}`;
+  estado.h.ingresos = [...meta.ingresos];
 
-  const selIng = $("#r-ingreso");
-  for (const ing of meta.ingresos) selIng.append(el("option", { value: ing, text: ETIQUETA_INGRESO[ing] }));
-  selIng.addEventListener("change", () => { estado.r.ingreso = selIng.value; pintarResumen(); });
-  segmentado("#r-rango", (m) => { estado.r.meses = m; pintarTendencia(); });
+  // Selección inicial desde la URL, p. ej. ?ciudad=cali&ingreso=Pobres&rubro=07000000
+  const q = new URLSearchParams(location.search);
+  const ciudades = (q.get("ciudad") || "").split(",").filter((c) => meta.ciudades.some((x) => x.id === c));
+  if (ciudades.length) { estado.r.ciudad = ciudades[0]; estado.h.ciudades = ciudades.slice(0, MAX_CIUDADES); }
+  if (meta.ingresos.includes(q.get("ingreso"))) estado.r.ingreso = q.get("ingreso");
+  if (meta.rubros[q.get("rubro")]) { estado.r.rubro = q.get("rubro"); estado.h.rubro = q.get("rubro"); }
 
-  const selCiudad = $("#c-ciudad");
-  for (const c of meta.ciudades) selCiudad.append(el("option", { value: c.id, text: c.nombre }));
-  selCiudad.addEventListener("change", () => { estado.c.ciudad = selCiudad.value; pintarConsulta(); });
-  opcionesRubro();
-  $("#c-rubro").addEventListener("change", (e) => { estado.c.rubro = e.target.value; pintarConsulta(); });
-  $("#c-medida").addEventListener("change", (e) => { estado.c.medida = e.target.value; pintarConsulta(); });
-  segmentado("#c-rango", (m) => { estado.c.meses = m; pintarConsulta(); });
+  // Resumen del mes
+  const rCiudad = $("#r-ciudad");
+  for (const c of meta.ciudades) rCiudad.append(el("option", { value: c.id, text: c.nombre }));
+  rCiudad.value = estado.r.ciudad;
+  rCiudad.addEventListener("change", () => { estado.r.ciudad = rCiudad.value; pintarResumen(); });
+  const rIng = $("#r-ingreso");
+  for (const i of meta.ingresos) rIng.append(el("option", { value: i, text: ETIQUETA_INGRESO[i] }));
+  rIng.addEventListener("change", () => { estado.r.ingreso = rIng.value; pintarResumen(); });
+  opcionesRubro($("#r-rubro"), estado.r.rubro);
+  $("#r-rubro").addEventListener("change", (e) => { estado.r.rubro = e.target.value; pintarResumen(); });
+  segmentado("#r-rango", (m) => { estado.r.meses = m; pintarTendenciaYBrecha(); });
+
+  // Histórico
+  const selCiudades = multiselector("h-ciudades",
+    meta.ciudades.map((c) => ({ valor: c.id, texto: c.nombre })),
+    () => estado.h.ciudades,
+    { max: MAX_CIUDADES, alCambiar: (v) => {
+      for (const c of Object.keys(estado.slotCiudad)) if (!v.includes(c)) delete estado.slotCiudad[c];
+      estado.h.ciudades = v;
+      pintarHistorico();
+    } });
+  const selIngresos = multiselector("h-ingresos",
+    meta.ingresos.map((i) => ({ valor: i, texto: ETIQUETA_INGRESO[i] })),
+    () => estado.h.ingresos,
+    { alCambiar: (v) => { estado.h.ingresos = v; pintarHistorico(); } });
+  selCiudades.pintar();
+  selIngresos.pintar();
+  opcionesRubro($("#h-rubro"), estado.h.rubro);
+  $("#h-rubro").addEventListener("change", (e) => { estado.h.rubro = e.target.value; pintarHistorico(); });
+  $("#h-medida").addEventListener("change", (e) => { estado.h.medida = e.target.value; pintarHistorico(); });
+  segmentado("#h-rango", (m) => { estado.h.meses = m; pintarHistorico(); });
 
   pestanas();
   pintarTodo();

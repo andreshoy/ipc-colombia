@@ -40,6 +40,18 @@ restringe, por ejemplo, los rubros y niveles de ingreso de las 10 ciudades peque
 su índice total). **El script solo pide datos `Visible`**, igual que el reporte: descarga
 exactamente lo que cualquier persona ve y exporta desde la página.
 
+## Histórico completo
+
+`uv run ipc descargar` solo suma meses nuevos de las series que ya existen. Para traer un rango
+completo con todas las series visibles se usa `uv run ipc rellenar --desde 2019-01` (95 meses en
+~8 minutos). Así se completó el 2026-12-15 el cruce ciudad × nivel de ingreso de las 13 ciudades
+principales, que las exportaciones manuales del histórico no traían: silver pasó de ~600 mil a
+~2,1 millones de registros.
+
+Dato curioso que aparece al hacerlo: en abril de 2020 el índice de *Suministro de agua* y
+*Alcantarillado* cae casi a cero para algunos niveles de ingreso en varias ciudades (los servicios
+fueron gratuitos para los estratos bajos durante la pandemia). Es un dato real del DANE.
+
 ## Validación contra la exportación manual
 
 Para oct-2026, la descarga y el xlsx exportado a mano dan los mismos 22.025 registros, con

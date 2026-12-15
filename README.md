@@ -8,7 +8,9 @@ Se actualiza solo cada mes.
 
 - **Resumen del mes**: inflación mensual, anual y año corrido; qué rubros explican la inflación;
   lo que más subió y bajó; brechas entre hogares pobres y de ingresos altos, y entre ciudades.
-- **Consulta**: la serie desde 2019 para cualquier ciudad y rubro, con descarga en CSV.
+  Todo se filtra por ciudad, nivel de ingreso y rubro.
+- **Histórico**: evolución desde 2019 comparando ciudades, niveles de ingreso y los componentes
+  del rubro elegido (en cascada), mapa de calor de la variación mensual y descarga en CSV.
 
 ## Cómo funciona
 

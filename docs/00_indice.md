@@ -26,6 +26,7 @@ uv sync                       # instalar dependencias
 uv run ipc descargar          # trae de appindices los meses que falten y regenera todo
 uv run ipc agregar ARCHIVO    # plan B: suma un xlsx exportado a mano
 uv run ipc reconstruir        # silver desde cero con data/historico + data/mensual
+uv run ipc rellenar --desde 2019-01   # baja de appindices un rango completo (todas las series visibles)
 uv run ipc web                # solo regenera gold y web/data
 uv run pytest                 # pruebas (incluye cifras oficiales de oct-2026)
 python3 -m http.server 8000 --directory web   # ver el tablero en http://localhost:8000

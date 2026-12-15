@@ -2,10 +2,10 @@
 
 - ``meta.json``: fechas, ciudades, niveles de ingreso y el árbol de rubros (división > grupo >
   clase > subclase). Lo carga el tablero al abrir.
-- ``resumen.json``: todo lo de la pestaña "Resumen del mes" (KPIs, rankings, contribuciones y
-  brechas). También pequeño, se carga al abrir.
+- ``ultimo.json``: corte del último mes para todas las combinaciones de ciudad, nivel de ingreso
+  y rubro (variaciones y, en el nacional, pesos y contribuciones). Lo usa "Resumen del mes".
 - ``series/<ciudad>.json``: números índice de cada rubro y nivel de ingreso, alineados con
-  ``meta.fechas``. Se cargan bajo demanda al elegir una ciudad en "Consulta"; las variaciones
+  ``meta.fechas``. Se cargan bajo demanda al elegir una ciudad; las variaciones
   (mensual, anual, año corrido) se calculan en el navegador a partir del índice.
 """
 
@@ -113,124 +113,48 @@ def series(con: duckdb.DuckDBPyConnection, fechas: list[str]) -> dict[str, dict]
     return salida
 
 
-def resumen(con: duckdb.DuckDBPyConnection) -> dict:
-    kpi = con.execute("SELECT * FROM resumen_kpi ORDER BY orden_ingreso").df()
-    ranking = con.execute("SELECT * FROM resumen_ranking ORDER BY orden_ingreso, codigo").df()
-    contrib_div = con.execute("""
-        SELECT nivel_ingresos, codigo, nombre, peso, variacion_anual, contribucion_anual,
-               contribucion_mensual
-        FROM contribuciones
-        WHERE nivel_canasta = 'Division' AND fecha = (SELECT MAX(fecha) FROM contribuciones)
-        ORDER BY orden_ingreso, codigo
-    """).df()
-    # Inflación anual nacional por nivel de ingreso, toda la historia (para la línea de tendencia)
-    tendencia = con.execute("""
-        SELECT nivel_ingresos, strftime(fecha, '%Y-%m') AS fecha, variacion_anual
-        FROM ipc_consulta
-        WHERE ciudad = 'NACIONAL' AND nivel_canasta = 'Total' AND variacion_anual IS NOT NULL
-        ORDER BY orden_ingreso, fecha
-    """).df()
-    brecha_pa = con.execute("""
-        SELECT strftime(fecha, '%Y-%m') AS fecha, brecha_anual
-        FROM brechas
-        WHERE tipo = 'pobres_vs_altos' AND nivel_canasta = 'Total' AND brecha_anual IS NOT NULL
-        ORDER BY fecha
-    """).df()
-    ciudades = con.execute("""
-        SELECT grupo AS ciudad, variacion_anual_grupo, variacion_mensual_grupo, brecha_anual,
-               cambio_brecha_vs_mes_anterior, cambio_brecha_vs_anio_anterior
-        FROM resumen_brechas
-        WHERE tipo = 'ciudad' AND nivel_canasta = 'Total'
-        ORDER BY variacion_anual_grupo DESC
-    """).df()
-    brechas_div = con.execute("""
-        SELECT codigo, nombre, brecha_anual, variacion_anual_grupo, variacion_anual_referencia
-        FROM resumen_brechas
-        WHERE tipo = 'pobres_vs_altos' AND nivel_canasta = 'Division'
-        ORDER BY brecha_anual DESC
-    """).df()
+# Campos de cada serie en ultimo.json (los que no aplican se omiten al final o van en null)
+CAMPOS_ULTIMO = ["vm", "va", "vc", "va_prev", "va_12", "w", "cm", "ca", "ct"]
 
-    def top(g: pd.DataFrame, col: str, n: int = 10) -> list[dict]:
-        return [
-            {
-                "codigo": f.codigo,
-                "nombre": f.nombre,
-                "division": f.division_nombre,
-                "peso": r(f.peso, 3),
-                "mensual": r(f.variacion_mensual),
-                "anual": r(f.variacion_anual),
-                "contribucion": r(f.contribucion_anual, 3),
-                "participacion": r(f.participacion_anual, 1),
-            }
-            for f in g.sort_values(col).head(n).itertuples()
-        ]
 
-    por_ingreso = {}
-    for ingreso in INGRESOS:
-        g = ranking[ranking.nivel_ingresos == ingreso]
-        k = kpi[kpi.nivel_ingresos == ingreso].iloc[0]
-        d = contrib_div[contrib_div.nivel_ingresos == ingreso]
-        t = tendencia[tendencia.nivel_ingresos == ingreso]
-        por_ingreso[ingreso] = {
-            "indice": r(k.numero_indice),
-            "mensual": r(k.variacion_mensual),
-            "anual": r(k.variacion_anual),
-            "anio_corrido": r(k.variacion_anio_corrido),
-            "anual_mes_anterior": r(k.variacion_anual_mes_anterior),
-            "anual_hace_un_anio": r(k.variacion_anual_hace_un_anio),
-            "alzas_mes": top(g, "rank_mayor_alza_mensual"),
-            "bajas_mes": top(g, "rank_mayor_baja_mensual"),
-            "contribucion_anual": top(g, "rank_mayor_contribucion_anual"),
-            "divisiones": [
-                {
-                    "codigo": f.codigo,
-                    "nombre": f.nombre,
-                    "peso": r(f.peso),
-                    "anual": r(f.variacion_anual),
-                    "contribucion": r(f.contribucion_anual, 3),
-                    "contribucion_mensual": r(f.contribucion_mensual, 3),
-                }
-                for f in d.itertuples()
-            ],
-            "tendencia": {"fechas": list(t.fecha), "anual": [r(v) for v in t.variacion_anual]},
-        }
+def ultimo(con: duckdb.DuckDBPyConnection) -> dict:
+    """Corte del último mes: {ciudad: {ingreso: {codigo: [campos de CAMPOS_ULTIMO]}}}.
 
-    return {
-        "fecha": f"{kpi.fecha.iloc[0]:%Y-%m}",
-        "ingresos": por_ingreso,
-        "brecha_pobres_altos": {
-            "fechas": list(brecha_pa.fecha),
-            "valores": [r(v) for v in brecha_pa.brecha_anual],
-        },
-        "brecha_pobres_altos_divisiones": [
-            {
-                "codigo": f.codigo,
-                "nombre": f.nombre,
-                "brecha": r(f.brecha_anual),
-                "pobres": r(f.variacion_anual_grupo),
-                "altos": r(f.variacion_anual_referencia),
-            }
-            for f in brechas_div.itertuples()
-        ],
-        "ciudades": [
-            {
-                "id": slug(f.ciudad),
-                "nombre": nombre_ciudad(f.ciudad),
-                "anual": r(f.variacion_anual_grupo),
-                "mensual": r(f.variacion_mensual_grupo),
-                "brecha": r(f.brecha_anual),
-                "cambio_mes": r(f.cambio_brecha_vs_mes_anterior),
-                "cambio_anio": r(f.cambio_brecha_vs_anio_anterior),
-            }
-            for f in ciudades.itertuples()
-        ],
-    }
+    vm/va/vc: variación mensual, anual y año corrido; va_prev y va_12: variación anual del mes
+    anterior y de hace un año. Solo nacional: w peso (%), cm/ca contribución mensual/anual al
+    rubro padre (solo para hijos del total y de las divisiones, donde los pesos son precisos) y
+    ct contribución de la subclase a la inflación total.
+    """
+    df = con.execute("""
+        SELECT c.ciudad, c.nivel_ingresos, c.codigo,
+               c.variacion_mensual, c.variacion_anual, c.variacion_anio_corrido,
+               c.variacion_anual_mes_anterior, c.variacion_anual_hace_un_anio,
+               p.peso,
+               IF(p.nivel_canasta IN ('Division', 'Grupo'), c.contribucion_mensual, NULL),
+               IF(p.nivel_canasta IN ('Division', 'Grupo'), c.contribucion_anual, NULL),
+               c.contribucion_total_anual
+        FROM corte_ultimo_mes c
+        LEFT JOIN contribuciones_padre p
+          ON c.ciudad = 'NACIONAL' AND p.fecha = c.fecha
+          AND p.nivel_ingresos = c.nivel_ingresos AND p.codigo = c.codigo
+        ORDER BY c.ciudad, c.nivel_ingresos, c.codigo
+    """).fetchall()
+    fecha = con.execute("SELECT strftime(MAX(fecha), '%Y-%m') FROM corte_ultimo_mes").fetchone()[0]
+    decimales = [2, 2, 2, 2, 2, 3, 3, 3, 3]
+    datos: dict = {}
+    for ciudad, ingreso, codigo, *valores in df:
+        fila = [r(v, d) for v, d in zip(valores, decimales, strict=True)]
+        while fila and fila[-1] is None:
+            fila.pop()
+        datos.setdefault(slug(ciudad), {}).setdefault(ingreso, {})[codigo] = fila
+    return {"fecha": fecha, "campos": CAMPOS_ULTIMO, "datos": datos}
 
 
 def exportar(con: duckdb.DuckDBPyConnection, carpeta: Path = config.WEB_DATA) -> None:
     m = meta(con)
     tamanos = {"meta.json": _escribir(carpeta / "meta.json", m)}
-    tamanos["resumen.json"] = _escribir(carpeta / "resumen.json", resumen(con))
+    tamanos["ultimo.json"] = _escribir(carpeta / "ultimo.json", ultimo(con))
+    (carpeta / "resumen.json").unlink(missing_ok=True)
     for s, datos in series(con, m["fechas"]).items():
         tamanos[f"series/{s}.json"] = _escribir(carpeta / "series" / f"{s}.json", datos)
     total = sum(tamanos.values())
