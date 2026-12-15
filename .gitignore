@@ -5,15 +5,13 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# Databricks
-.databricks/
+
 
 # Datos locales y secretos (nunca subir a GitHub)
-data/
+/data/
 *.xlsx
 *.csv
 .env
-.databrickscfg
 
 # Sistema / editor
 .DS_Store
@@ -21,3 +19,6 @@ data/
 
 # Ponderadores oficiales (públicos, pequeños): sí se versionan
 !referencia/*.csv
+
+# Gold se regenera siempre desde silver (capas/silver sí se versiona)
+capas/gold/

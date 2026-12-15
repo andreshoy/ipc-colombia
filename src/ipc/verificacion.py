@@ -1,4 +1,4 @@
-"""Verificación de los archivos exportados de appindices (sirve en local y en Databricks)."""
+"""Verificación de los archivos exportados de appindices."""
 
 from __future__ import annotations
 

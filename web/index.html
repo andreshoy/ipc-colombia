@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IPC Colombia: inflación por ciudad, ingreso y gasto — Andrés Hoyos</title>
+  <meta name="description" content="Tablero público del IPC del DANE (base 2018): inflación del último mes, qué subió y qué bajó, brechas entre niveles de ingreso y ciudades, y consulta de la serie desde 2019 por ciudad, nivel de ingreso y rubro de gasto." />
+  <link rel="canonical" href="https://ipc.andreshoyos.co/" />
+  <meta property="og:title" content="IPC Colombia: inflación por ciudad, ingreso y gasto" />
+  <meta property="og:description" content="Inflación del último mes, brechas por ingreso y ciudad, y consulta de la serie desde 2019 con datos del DANE." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://ipc.andreshoyos.co/" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="estilos.css" />
+</head>
+<body>
+  <header class="barra">
+    <div class="contenedor">
+      <a class="marca" href="https://andreshoyos.co/">Andrés Hoyos</a>
+      <nav aria-label="Enlaces">
+        <a href="https://andreshoyos.co/#demos">← Más demos</a>
+        <a href="#acerca">Cómo se hizo</a>
+        <a href="https://github.com/andreshoy/ipc-colombia">Código</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="contenedor">
+    <section class="cabecera">
+      <h1>IPC Colombia: inflación por ciudad, ingreso y gasto</h1>
+      <p>Índice de Precios al Consumidor del DANE (base dic-2018 = 100) desde 2019, con 22
+        ciudades y otras áreas urbanas, los cuatro niveles de ingreso de los hogares y los 188 rubros de la canasta.
+        Se actualiza solo cada mes, cuando el DANE publica.</p>
+      <p class="corte" id="corte">Cargando datos…</p>
+    </section>
+
+    <div class="pestanas" role="tablist">
+      <button role="tab" id="tab-resumen" aria-controls="panel-resumen" aria-selected="true">Resumen del mes</button>
+      <button role="tab" id="tab-consulta" aria-controls="panel-consulta" aria-selected="false">Consulta</button>
+    </div>
+
+    <!-- ============ RESUMEN ============ -->
+    <section class="panel" id="panel-resumen" role="tabpanel" aria-labelledby="tab-resumen">
+      <div class="filtros">
+        <label>Nivel de ingreso de los hogares
+          <select id="r-ingreso"></select>
+        </label>
+      </div>
+
+      <div class="kpis" id="kpis"></div>
+
+      <div class="rejilla">
+        <article class="tarjeta ancha">
+          <div class="acciones">
+            <div>
+              <h2>Inflación anual por nivel de ingreso</h2>
+              <p class="sub">Variación del índice frente al mismo mes del año anterior (%), total nacional.</p>
+            </div>
+            <div class="segmentado" id="r-rango" role="group" aria-label="Periodo">
+              <button data-meses="24">2 años</button>
+              <button data-meses="60" aria-pressed="true">5 años</button>
+              <button data-meses="0">Todo</button>
+            </div>
+          </div>
+          <div class="lienzo"><canvas id="g-tendencia" aria-label="Inflación anual por nivel de ingreso"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-tendencia"></div></details>
+        </article>
+
+        <article class="tarjeta">
+          <h2>¿Qué explica la inflación anual?</h2>
+          <p class="sub" id="sub-divisiones">Contribución de cada división de gasto (puntos porcentuales).</p>
+          <div class="lienzo alto"><canvas id="g-divisiones" aria-label="Contribución por división"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-divisiones"></div></details>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Los 10 rubros que más aportan</h2>
+          <p class="sub">Subclases con mayor contribución a la inflación anual (p.p.).</p>
+          <div class="lienzo alto"><canvas id="g-aportes" aria-label="Subclases que más aportan"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-aportes"></div></details>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Lo que más subió en el mes</h2>
+          <p class="sub">Variación mensual (%) de las subclases.</p>
+          <div class="tabla-scroll" id="t-alzas"></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Lo que más bajó en el mes</h2>
+          <p class="sub">Variación mensual (%) de las subclases.</p>
+          <div class="tabla-scroll" id="t-bajas"></div>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Brecha entre hogares pobres y de ingresos altos</h2>
+          <p class="sub">Inflación anual de los hogares pobres menos la de ingresos altos (p.p.). Sobre cero: los precios subieron más para los pobres.</p>
+          <div class="lienzo alto"><canvas id="g-brecha" aria-label="Brecha pobres menos ingresos altos"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-brecha"></div></details>
+        </article>
+
+        <article class="tarjeta">
+          <h2>Brecha por división de gasto</h2>
+          <p class="sub">Inflación anual de hogares pobres menos la de ingresos altos, por división (p.p.).</p>
+          <div class="lienzo alto"><canvas id="g-brecha-div" aria-label="Brecha por división"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-brecha-div"></div></details>
+        </article>
+
+        <article class="tarjeta ancha">
+          <h2>Inflación anual por ciudad</h2>
+          <p class="sub" id="sub-ciudades">Total de ingresos. La línea marca el promedio nacional.</p>
+          <div class="lienzo muy-alto"><canvas id="g-ciudades" aria-label="Inflación anual por ciudad"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-ciudades"></div></details>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ CONSULTA ============ -->
+    <section class="panel" id="panel-consulta" role="tabpanel" aria-labelledby="tab-consulta" hidden>
+      <div class="filtros">
+        <label>Ciudad
+          <select id="c-ciudad"></select>
+        </label>
+        <label>Rubro de gasto
+          <select id="c-rubro"></select>
+        </label>
+        <label>Medida
+          <select id="c-medida">
+            <option value="anual">Variación anual (%)</option>
+            <option value="mensual">Variación mensual (%)</option>
+            <option value="corrido">Variación año corrido (%)</option>
+            <option value="indice">Número índice</option>
+          </select>
+        </label>
+        <div class="segmentado" id="c-rango" role="group" aria-label="Periodo">
+          <button data-meses="13">12 meses</button>
+          <button data-meses="37">3 años</button>
+          <button data-meses="0" aria-pressed="true">Todo</button>
+        </div>
+      </div>
+
+      <p class="aviso" id="c-aviso" hidden></p>
+
+      <article class="tarjeta">
+        <h2 id="c-titulo">—</h2>
+        <p class="sub" id="c-sub">Haga clic en un nivel de ingreso de la leyenda para ocultarlo o mostrarlo.</p>
+        <div class="lienzo alto" id="c-lienzo"><canvas id="g-consulta" aria-label="Serie consultada"></canvas></div>
+      </article>
+
+      <article class="tarjeta" style="margin-top: 20px;">
+        <div class="acciones">
+          <h2>Datos</h2>
+          <button class="boton" id="c-csv" type="button">Descargar CSV</button>
+        </div>
+        <div class="tabla-scroll" id="t-consulta"></div>
+      </article>
+    </section>
+
+    <!-- ============ ACERCA ============ -->
+    <section class="acerca" id="acerca">
+      <h2>Cómo se hizo</h2>
+      <ol>
+        <li><strong>Descarga automática.</strong> La consulta del IPC del DANE
+          (<a href="https://appindices.dane.gov.co/">appindices.dane.gov.co</a>) es un reporte de
+          Power BI sin botón de API. Un script en Python consulta el mismo servicio de datos que usa
+          el reporte y trae el mes completo: todas las ciudades, niveles de ingreso y rubros.</li>
+        <li><strong>Consolidación y validación.</strong> Los datos pasan por capas
+          (<em>bronze → silver → gold</em>): limpieza, sin duplicados, base dic-2018 = 100 y
+          chequeos automáticos. Si el total nacional no cuadra con lo publicado por el DANE, no se
+          publica nada.</li>
+        <li><strong>Cálculos con SQL.</strong> Variaciones, contribuciones con los ponderadores
+          oficiales y brechas se calculan con <code>DuckDB</code> sobre archivos Parquet.</li>
+        <li><strong>Publicación.</strong> Una GitHub Action revisa cada día entre el 5 y el 15
+          de cada mes si hay dato nuevo; si lo hay, actualiza los datos y este sitio se vuelve a
+          publicar solo en Cloudflare Pages.</li>
+      </ol>
+      <p><strong>Notas de método.</strong> Las contribuciones solo se calculan para el total
+        nacional, porque el DANE no publica ponderadores por ciudad y rubro. El cruce ciudad × nivel
+        de ingreso aparece en la consulta del DANE, pero no es un dominio oficial de difusión; se
+        muestra como dato de consulta. Las variaciones se calculan a partir de los números índice
+        publicados (dos decimales).</p>
+      <p>Código abierto: <a href="https://github.com/andreshoy/ipc-colombia">github.com/andreshoy/ipc-colombia</a>.</p>
+    </section>
+  </main>
+
+  <footer>
+    <div class="contenedor">
+      Fuente: DANE, Índice de Precios al Consumidor (IPC) base 2018. Procesamiento y visualización:
+      <a href="https://andreshoyos.co/">Andrés Hoyos</a>. Este sitio no es un producto oficial del DANE.
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

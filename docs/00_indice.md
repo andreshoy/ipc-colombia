@@ -1,30 +1,35 @@
-# Guía paso a paso: IPC Colombia en Databricks
+# Guía del proyecto IPC Colombia
 
-Esta guía parte de cero: no necesitas saber nada de Databricks ni tener cuenta.
-Sigue los pasos en orden; cada uno termina con un **✅ Checkpoint** para saber que vas bien.
+| Documento | Qué explica |
+|---|---|
+| [01 · Fuente y descarga automática](01_fuente_y_descarga.md) | Cómo se obtienen los datos del DANE sin exportar a mano |
+| [02 · Plan B: actualizar a mano](02_actualizar_a_mano.md) | Exportar el xlsx de appindices y cargarlo, si la descarga automática falla |
+| [03 · Publicar en Cloudflare Pages](03_publicar_cloudflare.md) | Poner el tablero en `ipc.andreshoyos.co` y enlazarlo desde el portafolio |
+| [04 · Metodología y ponderadores](04_metodologia_ponderadores.md) | Cómo se agregan subclases, ciudades e ingresos; qué es oficial y qué no |
 
-| Paso | Qué haces | Tiempo aprox. |
-|---|---|---|
-| [01 · Crear cuenta Free Edition](01_crear_cuenta_free_edition.md) | Registro y tour por la interfaz | 15 min |
-| [02 · Conceptos clave](02_conceptos_clave.md) | Lo mínimo que hay que entender (lectura) | 15 min |
-| [03 · Conectar GitHub](03_conectar_github.md) | Traer este repo al workspace | 10 min |
-| [04 · Entorno local (opcional)](04_cli_y_entorno_local.md) | Editar en VS Code y sincronizar con Git | 10 min |
-| [05 · Catálogo y volumen](05_crear_catalogo_y_volume.md) | Correr tu primer notebook | 10 min |
-| [06 · Exportar desde appindices](06_exportar_desde_appindices.md) | Bajar el IPC y subirlo a Databricks | 20 min |
-| [07 · Hoja de ruta](07_hoja_de_ruta.md) | Lo que construiremos después | lectura |
-| [08 · Metodología y ponderadores](08_metodologia_ponderadores.md) | Cómo se agregan subclases, ciudades e ingresos | lectura |
-
-## Cómo funciona el proyecto (resumen)
+## Cómo funciona
 
 ```mermaid
 flowchart LR
-    A[appindices.dane.gov.co<br/>exportar xlsx] -->|subes el archivo<br/>1 vez al mes| B[(Volume<br/>ipc.bronze.raw)]
-    B -->|Job: se dispara<br/>al llegar el archivo| C[bronze<br/>tabla cruda]
-    C --> D[silver<br/>IPC limpio 2018→hoy]
-    D --> E[gold<br/>tablas para tableros]
-    E --> F[Tablero de consulta<br/>filtros]
-    E --> G[Resumen último mes<br/>cambios y brechas]
+    A[appindices.dane.gov.co<br/>reporte Power BI] -->|uv run ipc descargar<br/>GitHub Action, días 5-15| B[bronze<br/>registros del mes]
+    X[xlsx exportado a mano<br/>plan B] -->|uv run ipc agregar| B
+    B --> C[silver<br/>capas/silver/*.parquet]
+    C -->|DuckDB · sql/gold| D[gold<br/>variaciones, contribuciones, brechas]
+    D --> E[web/data/*.json]
+    E --> F[ipc.andreshoyos.co<br/>Cloudflare Pages]
 ```
 
-La única parte manual es exportar el archivo del DANE, porque el sitio es un reporte de Power BI
-que no tiene una API de descarga (ver detalles en el paso 06). Databricks hace todo lo demás.
+## Comandos
+
+```bash
+uv sync                       # instalar dependencias
+uv run ipc descargar          # trae de appindices los meses que falten y regenera todo
+uv run ipc agregar ARCHIVO    # plan B: suma un xlsx exportado a mano
+uv run ipc reconstruir        # silver desde cero con data/historico + data/mensual
+uv run ipc web                # solo regenera gold y web/data
+uv run pytest                 # pruebas (incluye cifras oficiales de oct-2026)
+python3 -m http.server 8000 --directory web   # ver el tablero en http://localhost:8000
+```
+
+Cada comando valida antes de escribir: si algo no cuadra (meses faltantes, duplicados, total
+nacional distinto al anexo del DANE, contribuciones que no suman), se detiene sin tocar los datos.

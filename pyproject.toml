@@ -1,14 +1,25 @@
 [project]
-name = "ipc-databricks"
+name = "ipc-colombia"
 version = "0.1.0"
-description = "IPC Colombia (DANE, base 2018) en Databricks Free Edition"
+description = "IPC Colombia (DANE, base 2018): pipeline con DuckDB y tablero web público"
 requires-python = ">=3.12"
 dependencies = [
-    "databricks-sdk>=0.169.0",
+    "duckdb>=2.0.1",
     "openpyxl>=3.1.5",
     "pandas>=3.1.1",
+    "pyarrow>=26.0.1",
     "requests>=2.34.2",
 ]
+
+[project.scripts]
+ipc = "ipc.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ipc"]
 
 [dependency-groups]
 dev = [
@@ -27,7 +38,3 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
-
-[tool.ruff.lint.per-file-ignores]
-# Notebooks de Databricks: spark, dbutils y display existen en tiempo de ejecución
-"notebooks/*.py" = ["F821", "E402", "I001", "E501"]

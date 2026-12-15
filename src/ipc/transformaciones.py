@@ -1,4 +1,4 @@
-"""Transformaciones bronze -> silver (pandas puro: se prueban en local y corren en Databricks).
+"""Transformaciones bronze -> silver (pandas puro).
 
 Bronze: una fila por registro de cada archivo, tal como viene, con columnas de auditoría.
 Silver: una fila por serie y mes, sin duplicados, con dominio de difusión y base dic-2018 = 100.

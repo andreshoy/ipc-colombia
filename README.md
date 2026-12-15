@@ -1,54 +1,73 @@
-# IPC Colombia en Databricks
+# IPC Colombia: inflación por ciudad, ingreso y gasto
 
-Proyecto para **aprender Databricks** con datos reales: el Índice de Precios al Consumidor (IPC)
-base 2018 del DANE, completamente desagregado por **ciudad**, **nivel de ingreso** y **división /
-grupo / clase / subclase de gasto**.
+Tablero público del Índice de Precios al Consumidor (IPC) del DANE, base 2018, desagregado por
+**ciudad**, **nivel de ingreso** de los hogares y **división / grupo / clase / subclase** de gasto.
+Se actualiza solo cada mes.
 
-## Objetivos
-1. Consolidar la serie histórica del IPC desde 2018 en tablas Delta (Unity Catalog).
-2. Actualizarla cada mes con la nueva publicación del DANE.
-3. Un **tablero de consulta** con gráficas y tablas filtrables por división de gasto, ingreso,
-   ciudad, mes y año.
-4. Un **tablero resumen del último mes**: lo que más cambió y cómo se movieron las brechas.
+**👉 Tablero: <https://ipc.andreshoyos.co>**
 
-## Arquitectura
+- **Resumen del mes**: inflación mensual, anual y año corrido; qué rubros explican la inflación;
+  lo que más subió y bajó; brechas entre hogares pobres y de ingresos altos, y entre ciudades.
+- **Consulta**: la serie desde 2019 para cualquier ciudad y rubro, con descarga en CSV.
+
+## Cómo funciona
 
 ```mermaid
 flowchart LR
-    A[appindices.dane.gov.co] -->|exportar xlsx + subir| B[(Volume<br/>ipc.bronze.raw)]
-    B -->|Job file arrival| C[bronze] --> D[silver] --> E[gold]
-    E --> F[Dashboard consulta]
-    E --> G[Dashboard resumen mes]
+    A[appindices.dane.gov.co<br/>reporte Power BI] -->|descarga automática<br/>GitHub Actions| B[bronze]
+    B --> C[silver<br/>Parquet]
+    C -->|DuckDB + SQL| D[gold<br/>variaciones, contribuciones, brechas]
+    D --> E[web/data/*.json]
+    E --> F[Cloudflare Pages<br/>ipc.andreshoyos.co]
 ```
 
-- **Plataforma**: Databricks Free Edition (serverless, Unity Catalog, Lakeflow Jobs, AI/BI Dashboards).
-- **Fuente**: [Consulta dinámica IPC base 2018](https://appindices.dane.gov.co/) (DANE). Es un
-  reporte de Power BI sin API, así que la exportación mensual es manual; el resto es automático.
+1. **Descarga**: appindices no tiene API, pero el reporte de Power BI se alimenta de un servicio
+   que se puede consultar igual que lo hace el navegador ([docs/01](docs/01_fuente_y_descarga.md)).
+   Solo se piden los datos que el DANE marca como visibles.
+2. **Bronze → silver** (pandas): unión, sin duplicados, base dic-2018 = 100 y validaciones.
+3. **Gold** (DuckDB, [sql/gold/](sql/gold/)): variaciones, contribuciones con los ponderadores
+   oficiales, rankings y brechas.
+4. **Web** ([web/](web/)): HTML + JavaScript + Chart.js, sin servidor. Los datos son JSON estáticos.
+5. **Automatización**: una GitHub Action revisa del 5 al 15 de cada mes si hay dato nuevo; si lo
+   hay, valida, prueba, hace commit y Cloudflare Pages publica.
 
-## Empezar
-👉 Sigue la guía paso a paso en **[docs/00_indice.md](docs/00_indice.md)**.
+Si alguna validación falla (meses faltantes, duplicados, total nacional distinto al publicado,
+contribuciones que no suman) no se publica nada.
+
+## Uso local
+
+Requiere [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv sync
+uv run ipc descargar        # trae los meses que falten y regenera gold y web/data
+uv run pytest               # pruebas
+python3 -m http.server 8000 --directory web   # http://localhost:8000
+```
+
+Más comandos y la guía completa en **[docs/00_indice.md](docs/00_indice.md)**.
 
 ## Estructura
 
 ```
-docs/         Guía paso a paso (en español)
-notebooks/    Notebooks de Databricks (formato .py)
-src/ipc/      Código Python reutilizable (configuración, funciones)
-tests/        Pruebas con pytest
-databricks.yml  Asset Bundle (despliegue como código)
+src/ipc/       Python: lector de xlsx, descarga, bronze→silver, gold, exportación web, CLI
+sql/gold/      Tablas gold en SQL (DuckDB)
+capas/silver/  Serie consolidada en Parquet (versionada; gold se regenera)
+referencia/    Ponderadores oficiales del IPC base 2018
+web/           El tablero (lo que publica Cloudflare Pages)
+tests/         Pruebas con pytest
+docs/          Guías en español
 ```
 
-## Entorno local
+## Historia
 
-```bash
-uv sync
-uv run pytest
-```
+El proyecto empezó en Databricks Free Edition (notebooks, Unity Catalog, Jobs y tableros AI/BI).
+Para tener un tablero público con URL propia y sin depender de un servicio pago, se migró a
+DuckDB + GitHub Actions + Cloudflare Pages. La versión de Databricks queda en la etiqueta
+[`databricks-final`](../../tree/databricks-final).
 
-## Estado
-- [x] Etapa 1: repo, entorno, guía de arranque, setup de catálogo
-- [ ] Etapa 2: pipeline bronze → silver → gold
-- [ ] Etapa 3: job mensual
-- [ ] Etapa 4: tableros
+## Datos y licencia
 
-Datos: © DANE. Este repositorio no redistribuye archivos de datos.
+Fuente: DANE, IPC base 2018 (<https://appindices.dane.gov.co/>). Este repositorio contiene datos
+derivados (serie consolidada y agregados) con atribución al DANE; no redistribuye los archivos
+originales. No es un producto oficial del DANE.

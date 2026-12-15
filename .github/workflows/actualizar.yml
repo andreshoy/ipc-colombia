@@ -1,0 +1,60 @@
+# Busca el IPC del mes nuevo en appindices (DANE) y, si lo hay, actualiza los datos del tablero.
+# El DANE publica el IPC hacia el día 5-8 de cada mes: se revisa cada día del 5 al 15.
+# Al hacer push a main, Cloudflare Pages vuelve a publicar ipc.andreshoyos.co.
+name: Actualizar IPC
+
+on:
+  schedule:
+    - cron: "0 15 5-15 * *" # 10:00 a.m. hora de Colombia
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: actualizar-ipc
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+
+      - name: Descargar meses nuevos y regenerar datos
+        run: uv run ipc descargar
+
+      - name: ¿Hubo cambios?
+        id: cambios
+        run: |
+          if git diff --quiet -- capas web/data; then
+            echo "hay=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "hay=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pruebas
+        if: steps.cambios.outputs.hay == 'true'
+        run: uv run pytest -q
+
+      - name: Publicar
+        if: steps.cambios.outputs.hay == 'true'
+        run: |
+          MES=$(python3 -c "import json; print(json.load(open('web/data/meta.json'))['ultimo'])")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add capas/silver web/data
+          git commit -m "Datos: IPC ${MES} (descarga automática)"
+          git push
+
+      - name: Avisar si falló
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "Falló la actualización automática del IPC ($(date +%Y-%m-%d))" \
+            --body "Revisar la corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Plan B: exportar el xlsx de appindices y correr \`uv run ipc agregar archivo.xlsx\` (ver docs/02_actualizar_a_mano.md)."
