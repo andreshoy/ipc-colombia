@@ -59,3 +59,14 @@ def test_brecha_pobres_vs_altos(con):
 def test_tablas_en_orden():
     nombres = [n for n, _ in gold.tablas_gold()]
     assert nombres[:3] == ["ipc_consulta", "contribuciones", "brechas"]
+
+
+def test_sentencias_d1(con):
+    """La carga a D1 cabe en el límite de 100 KB por sentencia y no reescribe series iguales."""
+    from ipc import d1
+
+    sql = d1.sentencias(con)
+    assert all(len(s.encode()) < 100_000 for s in sql)
+    inserciones = [s for s in sql if s.startswith("INSERT INTO serie")]
+    assert sum(s.count("),(") + 1 for s in inserciones) > 1000
+    assert all("WHERE serie.valores <> excluded.valores" in s for s in inserciones)

@@ -54,12 +54,12 @@ const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Baja un JSON con reintentos y tiempo límite. no-cache: el navegador revalida (ETag) y nunca
  *  mezcla datos viejos con código nuevo. Si un filtro de red devuelve HTML, falla y reintenta. */
-async function cargar(ruta, intentos = 3) {
+async function cargar(ruta, intentos = 3, cache = "no-cache") {
   for (let n = 1; ; n++) {
     const ctl = new AbortController();
     const reloj = setTimeout(() => ctl.abort(), 20000);
     try {
-      const r = await fetch(ruta, { cache: "no-cache", signal: ctl.signal });
+      const r = await fetch(ruta, { cache, signal: ctl.signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await r.json();
     } catch (e) {
@@ -82,17 +82,67 @@ function cargarParte(ruta) {
 /** Archivo de una serie: "00" (total y divisiones) o los 2 dígitos de su división. */
 const parteDe = (cod) => (rubro(cod)[1] <= 1 ? "00" : cod.slice(0, 2));
 
-/** Números índice {ciudad: {ingreso: {codigo: [...]}}} de los rubros pedidos.
- *  Baja solo las partes necesarias (10-60 KB cada una) y en paralelo. */
-async function indices(ciudades, cods) {
+/* Series: primero la API (Cloudflare D1, functions/api/series.js), que devuelve justo las
+ * ciudades y rubros pedidos; si falla, los archivos estáticos por partes. Lo ya bajado queda
+ * en memoria por (ciudad, rubro), así que cambiar de nivel de ingreso o de medida no descarga nada. */
+const memoria = new Map(); // "ciudad|codigo" -> {ingreso: [índices]}
+let usarApi = true;
+const llave = (c, k) => `${c}|${k}`;
+const alinear = (v, n) => (v.length >= n ? v.slice(0, n) : [...v, ...Array(n - v.length).fill(null)]);
+
+async function desdeApi(ciudades, cods) {
+  const url = `api/series?ciudades=${ciudades.join(",")}&rubros=${cods.join(",")}&v=${estado.meta.ultimo}`;
+  let r;
+  try {
+    r = await cargar(url, 2, "default"); // v=<último mes> en la URL: el navegador puede reutilizarla
+  } catch (e) {
+    if (/HTTP 40[45]/.test(e.message)) usarApi = false; // sin API (p. ej. servidor local): no insistir
+    throw e;
+  }
+  const n = estado.meta.fechas.length;
+  const nuevas = new Map(ciudades.flatMap((c) => cods.map((k) => [llave(c, k), {}])));
+  for (const [c, porIng] of Object.entries(r.datos)) {
+    for (const [i, porCod] of Object.entries(porIng)) {
+      for (const [k, v] of Object.entries(porCod)) nuevas.get(llave(c, k))[i] = alinear(v, n);
+    }
+  }
+  for (const [k, v] of nuevas) memoria.set(k, v);
+}
+
+async function desdePartes(ciudades, cods) {
   const partes = [...new Set(cods.map(parteDe))];
-  const salida = Object.fromEntries(ciudades.map((c) => [c, {}]));
+  const nuevas = new Map(ciudades.flatMap((c) => cods.map((k) => [llave(c, k), {}])));
   await Promise.all(ciudades.flatMap((c) => partes
     .filter((p) => ciudadMeta(c).partes.includes(p))
     .map(async (p) => {
       const d = await cargarParte(`data/series/${c}/${p}.json`);
-      for (const [ing, porCod] of Object.entries(d)) Object.assign((salida[c][ing] ||= {}), porCod);
+      for (const [i, porCod] of Object.entries(d)) {
+        for (const k of cods) if (porCod[k]) nuevas.get(llave(c, k))[i] = porCod[k];
+      }
     })));
+  for (const [k, v] of nuevas) memoria.set(k, v);
+}
+
+/** Números índice {ciudad: {ingreso: {codigo: [...]}}} de las ciudades y rubros pedidos. */
+async function indices(ciudades, cods) {
+  const faltan = ciudades.filter((c) => cods.some((k) => !memoria.has(llave(c, k))));
+  if (faltan.length) {
+    const rubrosFaltan = cods.filter((k) => faltan.some((c) => !memoria.has(llave(c, k))));
+    try {
+      if (!usarApi) throw new Error("API no disponible");
+      await desdeApi(faltan, rubrosFaltan);
+    } catch (e) {
+      console.warn("Uso los archivos estáticos:", e.message);
+      await desdePartes(faltan, rubrosFaltan);
+    }
+  }
+  const salida = {};
+  for (const c of ciudades) {
+    salida[c] = {};
+    for (const k of cods) {
+      for (const [i, v] of Object.entries(memoria.get(llave(c, k)) || {})) (salida[c][i] ||= {})[k] = v;
+    }
+  }
   return salida;
 }
 

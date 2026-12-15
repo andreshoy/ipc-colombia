@@ -31,5 +31,8 @@ MES=$(python3 -c "import json; print(json.load(open('web/data/meta.json'))['ulti
 git add capas/silver web/data
 git commit --quiet -m "Datos: IPC ${MES} (descarga automática)"
 git push --quiet
+# Series históricas a Cloudflare D1 (la API del tablero). Si falla, el tablero sigue
+# funcionando con los JSON estáticos: se avisa, pero no se detiene.
+uv run ipc d1 || avisar "El IPC ${MES} se publicó, pero falló la carga a D1: corre 'uv run ipc d1'"
 echo "Publicado IPC ${MES}."
 avisar "Publicado el IPC de ${MES} en ipc.andreshoyos.co"

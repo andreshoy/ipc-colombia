@@ -22,3 +22,6 @@ __pycache__/
 
 # Gold se regenera siempre desde silver (capas/silver sí se versiona)
 capas/gold/
+
+# Cloudflare (estado local de wrangler)
+.wrangler/

@@ -19,8 +19,11 @@ flowchart LR
     A[appindices.dane.gov.co<br/>reporte Power BI] -->|descarga automática<br/>tarea programada| B[bronze]
     B --> C[silver<br/>Parquet]
     C -->|DuckDB + SQL| D[gold<br/>variaciones, contribuciones, brechas]
-    D --> E[web/data/*.json]
+    D --> E[web/data/*.json<br/>resumen del mes]
+    D -->|uv run ipc d1| G[(Cloudflare D1<br/>series)]
+    G --> H[API /api/series<br/>Pages Functions]
     E --> F[Cloudflare Pages<br/>ipc.andreshoyos.co]
+    H --> F
 ```
 
 1. **Descarga**: appindices no tiene API, pero el reporte de Power BI se alimenta de un servicio
@@ -29,7 +32,11 @@ flowchart LR
 2. **Bronze → silver** (pandas): unión, sin duplicados, base dic-2018 = 100 y validaciones.
 3. **Gold** (DuckDB, [sql/gold/](sql/gold/)): variaciones, contribuciones con los ponderadores
    oficiales, rankings y brechas.
-4. **Web** ([web/](web/)): HTML + JavaScript + Chart.js, sin servidor. Los datos son JSON estáticos.
+4. **Web** ([web/](web/)): HTML + JavaScript + Chart.js. El resumen del mes es un JSON estático;
+   las series históricas las sirve una API pequeña ([functions/api/series.js](functions/api/series.js))
+   que consulta una base **Cloudflare D1** (SQLite en el borde, plan gratuito) y devuelve solo las
+   ciudades y rubros pedidos. Si la API no responde, el tablero usa los JSON estáticos por partes
+   ([docs/05](docs/05_api_d1.md)).
 5. **Automatización**: una tarea programada (launchd, en un Mac en Colombia: appindices no acepta
    conexiones desde los servidores de GitHub Actions) revisa del 5 al 15 de cada mes si hay dato
    nuevo; si lo hay, valida, prueba, hace commit y push, y Cloudflare Pages publica. GitHub Actions
@@ -45,8 +52,9 @@ Requiere [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync
 uv run ipc descargar        # trae los meses que falten y regenera gold y web/data
+uv run ipc d1               # sube las series a Cloudflare D1 (requiere `npx wrangler login`)
 uv run pytest               # pruebas
-python3 -m http.server 8000 --directory web   # http://localhost:8000
+npx wrangler pages dev      # tablero + API con D1 local en http://localhost:8788
 ```
 
 Más comandos y la guía completa en **[docs/00_indice.md](docs/00_indice.md)**.
@@ -59,6 +67,8 @@ sql/gold/      Tablas gold en SQL (DuckDB)
 capas/silver/  Serie consolidada en Parquet (versionada; gold se regenera)
 referencia/    Ponderadores oficiales del IPC base 2018
 web/           El tablero (lo que publica Cloudflare Pages)
+functions/     API del tablero (Pages Functions sobre Cloudflare D1)
+wrangler.toml  Configuración de Cloudflare Pages y de la base D1
 scripts/       Tarea programada de actualización (macOS launchd)
 tests/         Pruebas con pytest
 docs/          Guías en español

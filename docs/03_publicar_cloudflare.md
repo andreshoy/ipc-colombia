@@ -31,8 +31,10 @@ portafolio seguir privado.
 
 Cada push a `main` vuelve a publicar. La tarea programada del mes nuevo hace ese push sola (ver
 [01](01_fuente_y_descarga.md#automatización)), así que
-no hay que entrar a Cloudflare nunca más. [web/_headers](../web/_headers) pide al navegador
-revalidar los datos cada hora.
+no hay que entrar a Cloudflare nunca más; la misma tarea sube las series a D1
+(`uv run ipc d1`). [web/_headers](../web/_headers) pide al navegador revalidar los datos siempre.
+La configuración del proyecto (carpeta publicada y base D1) está en [wrangler.toml](../wrangler.toml):
+Cloudflare la lee en cada despliegue. Detalles de la API en [05](05_api_d1.md).
 
 ## 4. Enlazarlo desde el portafolio
 

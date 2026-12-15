@@ -4,6 +4,7 @@ reconstruir          silver desde cero con data/historico + data/mensual, luego 
 agregar ARCHIVO...   suma exportaciones nuevas (xlsx) al silver guardado, luego gold y web
 descargar            baja de appindices los meses que falten y los suma (automático)
 web                  solo regenera gold y web/data a partir del silver guardado
+d1 [--solo-archivo]  sube las series a Cloudflare D1 (la base de la API del tablero)
 """
 
 from __future__ import annotations
@@ -38,7 +39,21 @@ def main(argv: list[str] | None = None) -> int:
     p_rell.add_argument("--desde", default="2019-01", help="primer mes (AAAA-MM)")
     p_rell.add_argument("--hasta", default=None, help="último mes (AAAA-MM)")
     sub.add_parser("web", help="regenera gold y web/data desde el silver guardado")
+    p_d1 = sub.add_parser("d1", help="sube las series a Cloudflare D1 (API del tablero)")
+    p_d1.add_argument(
+        "--solo-archivo", action="store_true", help="solo escribe capas/gold/d1.sql, sin subirlo"
+    )
     args = parser.parse_args(argv)
+
+    if args.comando == "d1":
+        from ipc import d1
+
+        print("== Gold (DuckDB)")
+        con = gold.ejecutar()
+        print("\n== Cloudflare D1")
+        ruta = d1.publicar(con, remoto=not args.solo_archivo)
+        print(f"SQL en {ruta.relative_to(Path.cwd()) if ruta.is_relative_to(Path.cwd()) else ruta}")
+        return 0
 
     if args.comando == "reconstruir":
         print("== Silver")

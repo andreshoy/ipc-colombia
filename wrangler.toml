@@ -1,0 +1,11 @@
+# Configuración del proyecto de Cloudflare Pages "ipc-colombia" (conectado a este repo).
+# Pages lee este archivo en cada despliegue: publica web/ y las funciones de functions/.
+name = "ipc-colombia"
+pages_build_output_dir = "web"
+compatibility_date = "2026-12-01"
+
+# Base D1 con las series del IPC (la llena `uv run ipc d1`); la usa functions/api/series.js
+[[d1_databases]]
+binding = "DB"
+database_name = "ipc-colombia"
+database_id = "4657b4ea-9bdb-496a-be31-fdc28a5d16af"
