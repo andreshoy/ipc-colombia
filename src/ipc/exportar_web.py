@@ -4,8 +4,10 @@
   clase > subclase). Lo carga el tablero al abrir.
 - ``ultimo.json``: corte del último mes para todas las combinaciones de ciudad, nivel de ingreso
   y rubro (variaciones y, en el nacional, pesos y contribuciones). Lo usa "Resumen del mes".
-- ``series/<ciudad>.json``: números índice de cada rubro y nivel de ingreso, alineados con
-  ``meta.fechas``. Se cargan bajo demanda al elegir una ciudad; las variaciones
+- ``series/<ciudad>/<parte>.json``: números índice por nivel de ingreso y rubro, alineados con
+  ``meta.fechas``. La parte ``00`` trae el total y las 12 divisiones; la parte ``07`` (por
+  ejemplo) trae los grupos, clases y subclases de la división 07. Así el tablero baja solo lo
+  que va a dibujar (~10-60 KB por parte) y no la ciudad entera (~1 MB). Las variaciones
   (mensual, anual, año corrido) se calculan en el navegador a partir del índice.
 """
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import unicodedata
 from pathlib import Path
 
@@ -91,25 +94,33 @@ def meta(con: duckdb.DuckDBPyConnection) -> dict:
     }
 
 
+def parte(codigo: str, nivel_canasta: str) -> str:
+    """Parte de una serie: "00" (total y divisiones) o los 2 dígitos de su división."""
+    return "00" if nivel_canasta in ("Total", "Division") else codigo[:2]
+
+
 def series(con: duckdb.DuckDBPyConnection, fechas: list[str]) -> dict[str, dict]:
-    """{slug_ciudad: {"ciudad": ..., "series": {ingreso: {codigo: [índices]}}}}."""
+    """{slug_ciudad: {parte: {ingreso: {codigo: [índices]}}}}."""
     df = con.execute("""
-        SELECT ciudad, nivel_ingresos, codigo, strftime(fecha, '%Y-%m') AS fecha, numero_indice
+        SELECT ciudad, nivel_ingresos, codigo, nivel_canasta,
+               strftime(fecha, '%Y-%m') AS fecha, numero_indice
         FROM ipc_consulta
     """).df()
     pos = {f: i for i, f in enumerate(fechas)}
     salida = {}
     for ciudad, dc in df.groupby("ciudad", sort=False):
-        por_ingreso = {}
-        for (ingreso, codigo), g in dc.groupby(["nivel_ingresos", "codigo"], sort=True):
+        partes: dict[str, dict] = {}
+        grupos = dc.groupby(["nivel_ingresos", "codigo", "nivel_canasta"], sort=True)
+        for (ingreso, codigo, nivel), g in grupos:
             if g.numero_indice.notna().sum() < MESES_MINIMOS:
                 continue
             valores = [None] * len(fechas)
             for f, v in zip(g.fecha, g.numero_indice, strict=True):
                 valores[pos[f]] = r(v)
-            por_ingreso.setdefault(ingreso, {})[codigo] = valores
-        orden = {k: por_ingreso[k] for k in INGRESOS if k in por_ingreso}
-        salida[slug(ciudad)] = {"ciudad": nombre_ciudad(ciudad), "series": orden}
+            partes.setdefault(parte(codigo, nivel), {}).setdefault(ingreso, {})[codigo] = valores
+        salida[slug(ciudad)] = {
+            p: {k: d[k] for k in INGRESOS if k in d} for p, d in sorted(partes.items())
+        }
     return salida
 
 
@@ -152,11 +163,17 @@ def ultimo(con: duckdb.DuckDBPyConnection) -> dict:
 
 def exportar(con: duckdb.DuckDBPyConnection, carpeta: Path = config.WEB_DATA) -> None:
     m = meta(con)
+    todas = series(con, m["fechas"])
+    for c in m["ciudades"]:
+        c["partes"] = sorted(todas.get(c["id"], {}))
     tamanos = {"meta.json": _escribir(carpeta / "meta.json", m)}
     tamanos["ultimo.json"] = _escribir(carpeta / "ultimo.json", ultimo(con))
     (carpeta / "resumen.json").unlink(missing_ok=True)
-    for s, datos in series(con, m["fechas"]).items():
-        tamanos[f"series/{s}.json"] = _escribir(carpeta / "series" / f"{s}.json", datos)
+    shutil.rmtree(carpeta / "series", ignore_errors=True)  # sin restos de cortes anteriores
+    for s, partes in todas.items():
+        for p, datos in partes.items():
+            ruta = carpeta / "series" / s / f"{p}.json"
+            tamanos[f"series/{s}/{p}.json"] = _escribir(ruta, datos)
     total = sum(tamanos.values())
     mayor = max(tamanos, key=tamanos.get)
     print(

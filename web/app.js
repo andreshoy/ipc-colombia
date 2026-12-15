@@ -30,7 +30,7 @@ const U = { vm: 0, va: 1, vc: 2, va_prev: 3, va_12: 4, w: 5, cm: 6, ca: 7, ct: 8
 const estado = {
   meta: null,
   ultimo: null,
-  series: {},          // caché de series/<ciudad>.json (promesas)
+  ui: {},             // selectores de rubro en cascada por pestaña
   graficos: {},
   r: { ciudad: "nacional", ingreso: TOTAL, rubro: RAIZ, meses: 60 },
   h: { ciudades: ["nacional"], ingresos: [], rubro: RAIZ, medida: "anual", meses: 0 },
@@ -50,15 +50,84 @@ const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const recortar = (t, n = 38) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const nomIng = (i) => (i === TOTAL ? "Total de ingresos" : ETIQUETA_INGRESO[i]);
 
-async function cargar(ruta) {
-  // no-cache: el navegador revalida (ETag) y nunca mezcla datos viejos con código nuevo
-  const r = await fetch(ruta, { cache: "no-cache" });
-  if (!r.ok) throw new Error(`${ruta}: HTTP ${r.status}`);
-  return r.json();
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Baja un JSON con reintentos y tiempo límite. no-cache: el navegador revalida (ETag) y nunca
+ *  mezcla datos viejos con código nuevo. Si un filtro de red devuelve HTML, falla y reintenta. */
+async function cargar(ruta, intentos = 3) {
+  for (let n = 1; ; n++) {
+    const ctl = new AbortController();
+    const reloj = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(ruta, { cache: "no-cache", signal: ctl.signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.json();
+    } catch (e) {
+      if (n >= intentos) throw new Error(`${ruta}: ${e.message}`);
+      await dormir(700 * n);
+    } finally {
+      clearTimeout(reloj);
+    }
+  }
 }
-async function serie(ciudad) {
-  if (!estado.series[ciudad]) estado.series[ciudad] = cargar(`data/series/${ciudad}.json`);
-  return (await estado.series[ciudad]).series;
+
+// Caché de partes: guarda la promesa para no repetir descargas, pero olvida las que fallan
+const partesCargadas = new Map();
+function cargarParte(ruta) {
+  if (!partesCargadas.has(ruta)) {
+    partesCargadas.set(ruta, cargar(ruta).catch((e) => { partesCargadas.delete(ruta); throw e; }));
+  }
+  return partesCargadas.get(ruta);
+}
+/** Archivo de una serie: "00" (total y divisiones) o los 2 dígitos de su división. */
+const parteDe = (cod) => (rubro(cod)[1] <= 1 ? "00" : cod.slice(0, 2));
+
+/** Números índice {ciudad: {ingreso: {codigo: [...]}}} de los rubros pedidos.
+ *  Baja solo las partes necesarias (10-60 KB cada una) y en paralelo. */
+async function indices(ciudades, cods) {
+  const partes = [...new Set(cods.map(parteDe))];
+  const salida = Object.fromEntries(ciudades.map((c) => [c, {}]));
+  await Promise.all(ciudades.flatMap((c) => partes
+    .filter((p) => ciudadMeta(c).partes.includes(p))
+    .map(async (p) => {
+      const d = await cargarParte(`data/series/${c}/${p}.json`);
+      for (const [ing, porCod] of Object.entries(d)) Object.assign((salida[c][ing] ||= {}), porCod);
+    })));
+  return salida;
+}
+
+/* ---------- carga por tarjeta: "Cargando…", error con "Reintentar", y la última petición gana ---------- */
+const turnos = {};
+async function conCarga(clave, tarjetas, trabajo) {
+  const turno = (turnos[clave] = (turnos[clave] || 0) + 1);
+  const vigente = () => turno === turnos[clave];
+  const reloj = setTimeout(() => vigente() && estadoTarjetas(tarjetas, "cargando"), 150);
+  try {
+    await trabajo(vigente);
+    if (vigente()) estadoTarjetas(tarjetas, null);
+  } catch (e) {
+    console.error(e);
+    if (vigente()) estadoTarjetas(tarjetas, "error", () => conCarga(clave, tarjetas, trabajo));
+  } finally {
+    clearTimeout(reloj);
+  }
+}
+function estadoTarjetas(tarjetas, tipo, reintentar) {
+  for (const t of tarjetas) {
+    t.querySelector(":scope > .capa-estado")?.remove();
+    t.classList.toggle("en-carga", tipo === "cargando");
+    if (!tipo) continue;
+    const capa = el("div", { class: "capa-estado", role: "status" });
+    if (tipo === "cargando") {
+      capa.append(el("span", { class: "girador" }), document.createTextNode("Cargando…"));
+    } else {
+      capa.classList.add("error");
+      const b = el("button", { type: "button", class: "boton", text: "Reintentar" });
+      b.addEventListener("click", reintentar);
+      capa.append(document.createTextNode("No se pudieron cargar los datos. Revise la conexión."), b);
+    }
+    t.append(capa);
+  }
 }
 
 function el(tag, props = {}, ...hijos) {
@@ -122,20 +191,57 @@ const subclasesDe = (cod) => (rubro(cod)[1] === 4 ? [cod] : hijos(cod).flatMap(s
 const nivelHijos = (cod) => ["divisiones", "grupos", "clases", "subclases"][rubro(cod)[1]] || "componentes";
 const nivelHijo = (cod) => ["división", "grupo", "clase", "subclase"][rubro(cod)[1]] || "componente";
 
-function opcionesRubro(sel, valor) {
-  const sangria = ["", "", "  ", "    ", "      "];
-  sel.replaceChildren();
-  let grupo = null;
-  for (const [cod, [nombre, nivel]] of Object.entries(estado.meta.rubros)) {
-    if (nivel === 0) { sel.append(el("option", { value: cod, text: "Total de la canasta" })); continue; }
-    if (nivel === 1) { grupo = el("optgroup", { label: nombre }); sel.append(grupo); }
-    grupo.append(el("option", { value: cod, text: sangria[nivel] + nombre }));
-  }
-  sel.value = valor;
+/** Rubro de gasto en cascada: División > Grupo > Clase > Subclase. Cada lista ofrece los
+ *  hijos de lo elegido en la anterior; el rubro activo es el nivel más profundo elegido. */
+const NIVELES_RUBRO = [
+  ["División", "Todas (total de la canasta)"], ["Grupo", "Todos los grupos"],
+  ["Clase", "Todas las clases"], ["Subclase", "Todas las subclases"],
+];
+function cascadaRubro(id, valor, alCambiar) {
+  const caja = $(`#${id}`);
+  const sels = NIVELES_RUBRO.map(([titulo]) => {
+    const s = el("select");
+    caja.append(el("label", {}, document.createTextNode(titulo), s));
+    return s;
+  });
+  let actual = valor;
+  let disponibles = null;
+  const ruta = (cod) => { const r = []; for (let c = cod; c && c !== RAIZ; c = rubro(c)[2]) r.unshift(c); return r; };
+  const pintar = () => {
+    const camino = ruta(actual);
+    let padre = RAIZ;
+    sels.forEach((s, n) => {
+      const opciones = padre ? hijos(padre) : [];
+      s.replaceChildren(el("option", { value: "", text: padre ? NIVELES_RUBRO[n][1] : "—" }),
+        ...opciones.map((c) => {
+          const o = el("option", { value: c, text: rubro(c)[0] });
+          if (disponibles && !disponibles.has(c)) o.disabled = true;
+          return o;
+        }));
+      s.disabled = !opciones.length;
+      s.value = camino[n] || "";
+      padre = camino[n] || null;
+    });
+  };
+  sels.forEach((s, n) => s.addEventListener("change", () => {
+    actual = s.value || (n === 0 ? RAIZ : sels[n - 1].value);
+    pintar();
+    alCambiar(actual);
+  }));
+  pintar();
+  return {
+    get valor() { return actual; },
+    /** Marca qué rubros tienen dato; si el activo no lo tiene, sube al ancestro más cercano que sí. */
+    habilitar(disp) {
+      disponibles = disp;
+      while (actual !== RAIZ && !disp.has(actual)) actual = rubro(actual)[2] || RAIZ;
+      pintar();
+      return actual;
+    },
+  };
 }
-function habilitarRubros(sel, disponibles) {
-  for (const op of sel.querySelectorAll("option")) op.disabled = !disponibles.has(op.value);
-}
+/** Rubros con dato para una ciudad e ingreso, según el corte del último mes. */
+const rubrosCon = (ciudad, ingreso = TOTAL) => new Set(Object.keys(estado.ultimo.datos[ciudad]?.[ingreso] || {}));
 
 /* ---------- variaciones a partir del índice ---------- */
 function variaciones(indices, fechas, medida) {
@@ -296,10 +402,7 @@ function filtrosResumen() {
   for (const op of selIng.options) op.disabled = !porCiudad[op.value];
   if (!porCiudad[r.ingreso]) r.ingreso = TOTAL;
   selIng.value = r.ingreso;
-  const disponibles = new Set(Object.keys(porCiudad[r.ingreso]));
-  habilitarRubros($("#r-rubro"), disponibles);
-  if (!disponibles.has(r.rubro)) r.rubro = RAIZ;
-  $("#r-rubro").value = r.rubro;
+  r.rubro = estado.ui.r.habilitar(rubrosCon(r.ciudad, r.ingreso));
 }
 
 async function pintarResumen() {
@@ -478,10 +581,15 @@ function pintarCiudades() {
   ], filas);
 }
 
-async function pintarTendenciaYBrecha() {
-  const { ciudad, rubro: cod, meses } = estado.r;
-  const datos = await serie(ciudad);
-  if (ciudad !== estado.r.ciudad || cod !== estado.r.rubro) return; // el filtro cambió mientras cargaba
+function pintarTendenciaYBrecha() {
+  const tarjetas = ["#g-tendencia", "#g-brecha"].map((x) => $(x).closest(".tarjeta"));
+  return conCarga("tendencia", tarjetas, async (vigente) => {
+    const { ciudad, rubro: cod, meses } = estado.r;
+    const datos = (await indices([ciudad], [cod]))[ciudad];
+    if (vigente()) dibujarTendenciaYBrecha(datos, ciudad, cod, meses);
+  });
+}
+function dibujarTendenciaYBrecha(datos, ciudad, cod, meses) {
   const fechas = estado.meta.fechas;
   const ingresos = estado.meta.ingresos.filter((i) => datos[i]?.[cod]);
   const anual = ingresos.map((i) => variaciones(datos[i][cod], fechas, "anual"));
@@ -573,21 +681,22 @@ function multiselector(id, opciones, seleccion, { max = Infinity, alCambiar }) {
   return { pintar };
 }
 
-async function pintarHistorico() {
+function pintarHistorico() {
+  const h = estado.h;
+  h.rubro = estado.ui.h.habilitar(rubrosCon(h.ciudades[0]));
+  const tarjetas = [...document.querySelectorAll("#panel-historico .tarjeta")];
+  return conCarga("historico", tarjetas, async (vigente) => {
+    const datos = await indices(h.ciudades, [h.rubro, ...hijos(h.rubro)]);
+    if (vigente()) dibujarHistorico(datos);
+  });
+}
+function dibujarHistorico(datos) {
   const h = estado.h;
   const fechas = estado.meta.fechas;
   const med = MEDIDAS[h.medida];
-  $("#panel-historico").classList.add("cargando");
-  const datos = Object.fromEntries(await Promise.all(h.ciudades.map(async (c) => [c, await serie(c)])));
-  $("#panel-historico").classList.remove("cargando");
-
   // Referencias: lo que fija cada gráfico es la primera opción elegida en el filtro
   const refCiudad = h.ciudades[0];
   const refIngreso = h.ingresos.includes(TOTAL) ? TOTAL : h.ingresos[0];
-
-  const disponibles = new Set(Object.keys(datos[refCiudad][TOTAL] || {}));
-  habilitarRubros($("#h-rubro"), disponibles);
-  if (!disponibles.has(h.rubro)) { h.rubro = RAIZ; $("#h-rubro").value = RAIZ; }
   const cod = h.rubro;
   const nom = nombreRubro(cod);
 
@@ -745,16 +854,20 @@ function pintarCalor(vm, fechas) {
 
 /* ================================ controles ================================ */
 /* ---------- Consulta: una ciudad y un rubro, todos los niveles de ingreso ---------- */
-async function pintarConsulta() {
+function pintarConsulta() {
+  const c = estado.c;
+  // Rubros disponibles en la ciudad (las ciudades pequeñas solo tienen el total)
+  c.rubro = estado.ui.c.habilitar(rubrosCon(c.ciudad));
+  const tarjetas = [...document.querySelectorAll("#panel-consulta .tarjeta")];
+  return conCarga("consulta", tarjetas, async (vigente) => {
+    const datos = (await indices([c.ciudad], [c.rubro]))[c.ciudad];
+    if (vigente()) dibujarConsulta(datos);
+  });
+}
+function dibujarConsulta(datos) {
   const c = estado.c;
   const fechas = estado.meta.fechas;
   const ciudad = ciudadMeta(c.ciudad);
-  const datos = await serie(c.ciudad);
-
-  // Rubros disponibles en la ciudad (las ciudades pequeñas solo tienen el total)
-  const disponibles = new Set(Object.keys(datos[TOTAL] || {}));
-  habilitarRubros($("#c-rubro"), disponibles);
-  if (!disponibles.has(c.rubro)) { c.rubro = RAIZ; $("#c-rubro").value = RAIZ; }
 
   const m = MEDIDAS[c.medida];
   const ingresos = estado.meta.ingresos.filter((i) => datos[i]?.[c.rubro]);
@@ -882,8 +995,7 @@ async function iniciar() {
   const rIng = $("#r-ingreso");
   for (const i of meta.ingresos) rIng.append(el("option", { value: i, text: ETIQUETA_INGRESO[i] }));
   rIng.addEventListener("change", () => { estado.r.ingreso = rIng.value; pintarResumen(); });
-  opcionesRubro($("#r-rubro"), estado.r.rubro);
-  $("#r-rubro").addEventListener("change", (e) => { estado.r.rubro = e.target.value; pintarResumen(); });
+  estado.ui.r = cascadaRubro("r-rubro", estado.r.rubro, (v) => { estado.r.rubro = v; pintarResumen(); });
   segmentado("#r-rango", (m) => { estado.r.meses = m; pintarTendenciaYBrecha(); });
 
   // Histórico
@@ -901,8 +1013,7 @@ async function iniciar() {
     { alCambiar: (v) => { estado.h.ingresos = v; pintarHistorico(); } });
   selCiudades.pintar();
   selIngresos.pintar();
-  opcionesRubro($("#h-rubro"), estado.h.rubro);
-  $("#h-rubro").addEventListener("change", (e) => { estado.h.rubro = e.target.value; pintarHistorico(); });
+  estado.ui.h = cascadaRubro("h-rubro", estado.h.rubro, (v) => { estado.h.rubro = v; pintarHistorico(); });
   $("#h-medida").addEventListener("change", (e) => { estado.h.medida = e.target.value; pintarHistorico(); });
   segmentado("#h-rango", (m) => { estado.h.meses = m; pintarHistorico(); });
 
@@ -913,8 +1024,7 @@ async function iniciar() {
   if (estado.r.rubro) estado.c.rubro = estado.r.rubro;
   cCiudad.value = estado.c.ciudad;
   cCiudad.addEventListener("change", () => { estado.c.ciudad = cCiudad.value; pintarConsulta(); });
-  opcionesRubro($("#c-rubro"), estado.c.rubro);
-  $("#c-rubro").addEventListener("change", (e) => { estado.c.rubro = e.target.value; pintarConsulta(); });
+  estado.ui.c = cascadaRubro("c-rubro", estado.c.rubro, (v) => { estado.c.rubro = v; pintarConsulta(); });
   $("#c-medida").addEventListener("change", (e) => { estado.c.medida = e.target.value; pintarConsulta(); });
   segmentado("#c-rango", (m) => { estado.c.meses = m; pintarConsulta(); });
 
