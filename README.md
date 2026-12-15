@@ -14,7 +14,7 @@ Se actualiza solo cada mes.
 
 ```mermaid
 flowchart LR
-    A[appindices.dane.gov.co<br/>reporte Power BI] -->|descarga automática<br/>GitHub Actions| B[bronze]
+    A[appindices.dane.gov.co<br/>reporte Power BI] -->|descarga automática<br/>tarea programada| B[bronze]
     B --> C[silver<br/>Parquet]
     C -->|DuckDB + SQL| D[gold<br/>variaciones, contribuciones, brechas]
     D --> E[web/data/*.json]
@@ -28,8 +28,10 @@ flowchart LR
 3. **Gold** (DuckDB, [sql/gold/](sql/gold/)): variaciones, contribuciones con los ponderadores
    oficiales, rankings y brechas.
 4. **Web** ([web/](web/)): HTML + JavaScript + Chart.js, sin servidor. Los datos son JSON estáticos.
-5. **Automatización**: una GitHub Action revisa del 5 al 15 de cada mes si hay dato nuevo; si lo
-   hay, valida, prueba, hace commit y Cloudflare Pages publica.
+5. **Automatización**: una tarea programada (launchd, en un Mac en Colombia: appindices no acepta
+   conexiones desde los servidores de GitHub Actions) revisa del 5 al 15 de cada mes si hay dato
+   nuevo; si lo hay, valida, prueba, hace commit y push, y Cloudflare Pages publica. GitHub Actions
+   corre las pruebas en cada push.
 
 Si alguna validación falla (meses faltantes, duplicados, total nacional distinto al publicado,
 contribuciones que no suman) no se publica nada.
@@ -55,6 +57,7 @@ sql/gold/      Tablas gold en SQL (DuckDB)
 capas/silver/  Serie consolidada en Parquet (versionada; gold se regenera)
 referencia/    Ponderadores oficiales del IPC base 2018
 web/           El tablero (lo que publica Cloudflare Pages)
+scripts/       Tarea programada de actualización (macOS launchd)
 tests/         Pruebas con pytest
 docs/          Guías en español
 ```
@@ -63,7 +66,7 @@ docs/          Guías en español
 
 El proyecto empezó en Databricks Free Edition (notebooks, Unity Catalog, Jobs y tableros AI/BI).
 Para tener un tablero público con URL propia y sin depender de un servicio pago, se migró a
-DuckDB + GitHub Actions + Cloudflare Pages. La versión de Databricks queda en la etiqueta
+DuckDB + GitHub + Cloudflare Pages. La versión de Databricks queda en la etiqueta
 [`databricks-final`](../../tree/databricks-final).
 
 ## Datos y licencia

@@ -1,6 +1,6 @@
 # 02 · Plan B: actualizar a mano con el xlsx de appindices
 
-Normalmente no hace falta: la GitHub Action descarga el mes nuevo sola (ver
+Normalmente no hace falta: la tarea programada descarga el mes nuevo sola (ver
 [01 · Fuente y descarga automática](01_fuente_y_descarga.md)). Esta guía es para cuando falle
 (el DANE cambia el reporte, Power BI cambia su API) o para rehacer el histórico desde cero.
 

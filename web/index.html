@@ -170,9 +170,9 @@
           publica nada.</li>
         <li><strong>Cálculos con SQL.</strong> Variaciones, contribuciones con los ponderadores
           oficiales y brechas se calculan con <code>DuckDB</code> sobre archivos Parquet.</li>
-        <li><strong>Publicación.</strong> Una GitHub Action revisa cada día entre el 5 y el 15
-          de cada mes si hay dato nuevo; si lo hay, actualiza los datos y este sitio se vuelve a
-          publicar solo en Cloudflare Pages.</li>
+        <li><strong>Publicación.</strong> Una tarea programada revisa cada día entre el 5 y el 15
+          de cada mes si hay dato nuevo; si lo hay, valida, corre las pruebas y sube los datos a
+          GitHub, y este sitio se vuelve a publicar solo en Cloudflare Pages.</li>
       </ol>
       <p><strong>Notas de método.</strong> Las contribuciones solo se calculan para el total
         nacional, porque el DANE no publica ponderadores por ciudad y rubro. El cruce ciudad × nivel

@@ -3,7 +3,7 @@
 - ``reconstruir``: arma silver desde cero con todos los xlsx de ``data/historico`` y
   ``data/mensual`` (carga inicial, o si cambia la lógica de transformación).
 - ``agregar``: suma uno o más archivos nuevos al silver ya guardado. Es lo que corre cada mes
-  (también en GitHub Actions, donde no están los xlsx históricos).
+  (también en la tarea programada, que no necesita los xlsx históricos).
 
 En ambos casos, si un dato llega repetido gana la carga más reciente (``cargado_en``).
 """

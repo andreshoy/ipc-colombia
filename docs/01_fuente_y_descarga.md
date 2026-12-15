@@ -49,13 +49,26 @@ Pobres 6,34 %, Ingresos altos 6,20 %, etc.).
 
 ## Automatización
 
-[.github/workflows/actualizar.yml](../.github/workflows/actualizar.yml) corre `uv run ipc descargar`
-todos los días del 5 al 15 de cada mes (el DANE publica hacia el día 5-8). Si hay un mes nuevo:
-valida, corre las pruebas, hace commit de `capas/silver` y `web/data` y Cloudflare Pages vuelve a
-publicar el tablero. Si no hay mes nuevo, no hace nada. Si falla, abre un *issue* en GitHub (llega
-por correo) y queda el [plan B](02_actualizar_a_mano.md).
+appindices **no acepta conexiones desde los servidores de GitHub Actions** (el intento se queda
+esperando hasta el *timeout*; probado el 2026-12-15), así que la descarga corre en un Mac en
+Colombia con una tarea de launchd:
 
-También se puede correr a mano desde la pestaña **Actions** → *Actualizar IPC* → **Run workflow**.
+- [scripts/actualizar_local.sh](../scripts/actualizar_local.sh): `git pull`, `uv run ipc descargar`
+  y, si hay mes nuevo, pruebas + commit de `capas/silver` y `web/data` + push. Cloudflare Pages
+  publica con el push. Si falla, muestra una notificación de macOS.
+- [scripts/instalar_tarea_mac.sh](../scripts/instalar_tarea_mac.sh): instala la tarea para las
+  10:00 a.m. de los días 5 a 15 de cada mes (el DANE publica hacia el día 5-8). Si el Mac está
+  dormido a esa hora, corre al despertar. La tarea trabaja sobre su propio clon en
+  `~/.local/share/ipc-colombia`, porque macOS no deja que las tareas de fondo lean `~/Documents`;
+  así tampoco toca la copia de trabajo. Si cambias los scripts, vuelve a correr el instalador.
+
+```bash
+scripts/instalar_tarea_mac.sh                                   # una sola vez
+launchctl kickstart gui/$(id -u)/co.andreshoyos.ipc-actualizar   # correrla ya
+tail ~/Library/Logs/ipc-colombia/actualizar.log                 # ver qué hizo
+```
+
+Si no hay mes nuevo, no hace nada. GitHub Actions solo corre las pruebas en cada push.
 
 ## Si deja de funcionar
 

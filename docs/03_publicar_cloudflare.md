@@ -29,7 +29,8 @@ portafolio seguir privado.
 
 ## 3. Cómo se actualiza
 
-Cada push a `main` vuelve a publicar. La GitHub Action del mes nuevo hace ese push sola, así que
+Cada push a `main` vuelve a publicar. La tarea programada del mes nuevo hace ese push sola (ver
+[01](01_fuente_y_descarga.md#automatización)), así que
 no hay que entrar a Cloudflare nunca más. [web/_headers](../web/_headers) pide al navegador
 revalidar los datos cada hora.
 

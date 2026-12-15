@@ -11,7 +11,7 @@
 
 ```mermaid
 flowchart LR
-    A[appindices.dane.gov.co<br/>reporte Power BI] -->|uv run ipc descargar<br/>GitHub Action, días 5-15| B[bronze<br/>registros del mes]
+    A[appindices.dane.gov.co<br/>reporte Power BI] -->|uv run ipc descargar<br/>tarea programada, días 5-15| B[bronze<br/>registros del mes]
     X[xlsx exportado a mano<br/>plan B] -->|uv run ipc agregar| B
     B --> C[silver<br/>capas/silver/*.parquet]
     C -->|DuckDB · sql/gold| D[gold<br/>variaciones, contribuciones, brechas]
