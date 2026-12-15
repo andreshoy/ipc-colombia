@@ -37,6 +37,7 @@
     <div class="pestanas" role="tablist">
       <button role="tab" id="tab-resumen" aria-controls="panel-resumen" aria-selected="true">Resumen del mes</button>
       <button role="tab" id="tab-historico" aria-controls="panel-historico" aria-selected="false">Histórico</button>
+      <button role="tab" id="tab-consulta" aria-controls="panel-consulta" aria-selected="false">Consulta</button>
     </div>
 
     <!-- ============ RESUMEN DEL MES ============ -->
@@ -185,6 +186,44 @@
             <button class="boton" id="h-csv" type="button">Descargar CSV</button>
           </div>
           <div class="tabla-scroll" id="t-historico"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ CONSULTA ============ -->
+    <section class="panel" id="panel-consulta" role="tabpanel" aria-labelledby="tab-consulta" hidden>
+      <div class="filtros">
+        <label>Ciudad <select id="c-ciudad"></select></label>
+        <label>Rubro de gasto <select id="c-rubro" class="sel-rubro"></select></label>
+        <label>Medida
+          <select id="c-medida">
+            <option value="anual">Variación anual (%)</option>
+            <option value="mensual">Variación mensual (%)</option>
+            <option value="corrido">Variación año corrido (%)</option>
+            <option value="indice">Número índice</option>
+          </select>
+        </label>
+        <div class="segmentado" id="c-rango" role="group" aria-label="Periodo">
+          <button data-meses="13">12 meses</button>
+          <button data-meses="37">3 años</button>
+          <button data-meses="0" aria-pressed="true">Todo</button>
+        </div>
+      </div>
+      <p class="aviso" id="c-aviso" hidden></p>
+
+      <div class="rejilla">
+        <article class="tarjeta ancha">
+          <h2 id="c-titulo">—</h2>
+          <p class="sub" id="c-sub"></p>
+          <div class="lienzo alto"><canvas id="g-consulta" aria-label="Serie consultada"></canvas></div>
+        </article>
+
+        <article class="tarjeta ancha">
+          <div class="acciones">
+            <h2>Datos</h2>
+            <button class="boton" id="c-csv" type="button">Descargar CSV</button>
+          </div>
+          <div class="tabla-scroll" id="t-consulta"></div>
         </article>
       </div>
     </section>

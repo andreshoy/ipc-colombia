@@ -1,3 +1,3 @@
-# Cloudflare Pages: los datos cambian una vez al mes; el navegador los revalida cada hora
+# Cloudflare Pages: los datos cambian una vez al mes; el navegador siempre revalida (ETag), así nunca mezcla datos viejos con código nuevo
 /data/*
-  Cache-Control: public, max-age=3600
+  Cache-Control: public, max-age=0, must-revalidate

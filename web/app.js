@@ -34,6 +34,7 @@ const estado = {
   graficos: {},
   r: { ciudad: "nacional", ingreso: TOTAL, rubro: RAIZ, meses: 60 },
   h: { ciudades: ["nacional"], ingresos: [], rubro: RAIZ, medida: "anual", meses: 0 },
+  c: { ciudad: "nacional", rubro: RAIZ, medida: "anual", meses: 0 },
   slotCiudad: {},      // ciudad -> color asignado al elegirla (no se repinta al filtrar)
 };
 
@@ -50,7 +51,8 @@ const recortar = (t, n = 38) => (t.length > n ? t.slice(0, n - 1) + "…" : t);
 const nomIng = (i) => (i === TOTAL ? "Total de ingresos" : ETIQUETA_INGRESO[i]);
 
 async function cargar(ruta) {
-  const r = await fetch(ruta);
+  // no-cache: el navegador revalida (ETag) y nunca mezcla datos viejos con código nuevo
+  const r = await fetch(ruta, { cache: "no-cache" });
   if (!r.ok) throw new Error(`${ruta}: HTTP ${r.status}`);
   return r.json();
 }
@@ -742,6 +744,77 @@ function pintarCalor(vm, fechas) {
 }
 
 /* ================================ controles ================================ */
+/* ---------- Consulta: una ciudad y un rubro, todos los niveles de ingreso ---------- */
+async function pintarConsulta() {
+  const c = estado.c;
+  const fechas = estado.meta.fechas;
+  const ciudad = ciudadMeta(c.ciudad);
+  const datos = await serie(c.ciudad);
+
+  // Rubros disponibles en la ciudad (las ciudades pequeñas solo tienen el total)
+  const disponibles = new Set(Object.keys(datos[TOTAL] || {}));
+  habilitarRubros($("#c-rubro"), disponibles);
+  if (!disponibles.has(c.rubro)) { c.rubro = RAIZ; $("#c-rubro").value = RAIZ; }
+
+  const m = MEDIDAS[c.medida];
+  const ingresos = estado.meta.ingresos.filter((i) => datos[i]?.[c.rubro]);
+  const series = ingresos.map((i) => variaciones(datos[i][c.rubro], fechas, c.medida));
+  const desde = Math.max(recorte(fechas.length, c.meses), primerDato(series));
+  const nom = nombreRubro(c.rubro);
+
+  $("#c-titulo").textContent = `${nom} · ${ciudad.nombre}`;
+  $("#c-sub").textContent = `${m.nombre}.` + (ingresos.length > 1
+    ? " Haga clic en un nivel de ingreso de la leyenda para ocultarlo o mostrarlo." : "");
+
+  const aviso = $("#c-aviso");
+  if (!ciudad.detalle) {
+    aviso.hidden = false;
+    aviso.textContent = `Para ${ciudad.nombre} el DANE solo publica el índice total (sin rubros ni niveles de ingreso).`;
+  } else if (c.ciudad !== "nacional" && ingresos.length > 1) {
+    aviso.hidden = false;
+    aviso.textContent = "Por ciudad, los niveles de ingreso son un dato de consulta del DANE, no un dominio oficial de difusión: úselos con cautela.";
+  } else aviso.hidden = true;
+
+  grafico("g-consulta", {
+    type: "line",
+    data: {
+      labels: fechas.slice(desde).map(etiquetaMes),
+      datasets: ingresos.map((i, j) => lineaIngreso(i, series[j].slice(desde))),
+    },
+    options: opcionesLinea(m.sufijo, { leyenda: ingresos.length > 1 }),
+  });
+
+  const filas = fechas.map((_, k) => k).slice(desde).reverse().filter((k) => series.some((s) => s[k] != null));
+  tabla($("#t-consulta"), [
+    { titulo: "Mes", valor: (k) => etiquetaMes(fechas[k]) },
+    ...ingresos.map((i, j) => ({
+      titulo: ETIQUETA_INGRESO[i], num: true, valor: (k) => fmt(series[j][k], 2),
+      color: () => css(SLOT_INGRESO[i]),
+    })),
+  ], filas);
+
+  // CSV con todas las medidas de la selección (toda la historia)
+  $("#c-csv").onclick = () => {
+    const cab = ["fecha", "ciudad", "codigo", "rubro", "nivel_ingresos", "numero_indice",
+      "variacion_mensual", "variacion_anual", "variacion_anio_corrido"];
+    const q = (t) => `"${String(t).replaceAll('"', "'")}"`;
+    const r4 = (x) => (x == null ? "" : x.toFixed(4));
+    const lineas = [cab.join(",")];
+    for (const i of ingresos) {
+      const idx = datos[i][c.rubro];
+      const [vm, va, vc] = ["mensual", "anual", "corrido"].map((x) => variaciones(idx, fechas, x));
+      fechas.forEach((f, k) => {
+        if (idx[k] == null) return;
+        lineas.push([f, q(ciudad.nombre), c.rubro, q(nom), q(i), idx[k], r4(vm[k]), r4(va[k]), r4(vc[k])].join(","));
+      });
+    }
+    const blob = new Blob(["\ufeff" + lineas.join("\n")], { type: "text/csv;charset=utf-8" });
+    const a = el("a", { href: URL.createObjectURL(blob), download: `ipc_${c.ciudad}_${c.rubro}.csv` });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+}
+
 function segmentado(selector, alCambiar) {
   const grupo = $(selector);
   grupo.addEventListener("click", (e) => {
@@ -760,24 +833,34 @@ function pestanas() {
       t.setAttribute("aria-selected", String(activo));
       document.getElementById(t.getAttribute("aria-controls")).hidden = !activo;
     }
+    const hash = { "tab-historico": "#historico", "tab-consulta": "#consulta" }[tab.id] || "";
+    history.replaceState(null, "", location.pathname + location.search + hash);
+    if (!estado.meta) return; // los datos aún cargan: iniciar() pinta el panel visible
     if (tab.id === "tab-historico" && !estado.graficos["g-h-ciudades"]) pintarHistorico();
-    history.replaceState(null, "", location.pathname + location.search + (tab.id === "tab-historico" ? "#historico" : ""));
+    if (tab.id === "tab-consulta" && !estado.graficos["g-consulta"]) pintarConsulta();
   };
   for (const t of tabs) t.addEventListener("click", () => mostrar(t));
-  if (location.hash === "#historico" || location.hash === "#consulta") mostrar($("#tab-historico"));
+  if (location.hash === "#historico") mostrar($("#tab-historico"));
+  if (location.hash === "#consulta") mostrar($("#tab-consulta"));
 }
 
 function pintarTodo() {
   estiloBase();
   pintarResumen();
   if (!$("#panel-historico").hidden) pintarHistorico();
+  if (!$("#panel-consulta").hidden) pintarConsulta();
 }
 
 async function iniciar() {
+  pestanas(); // las pestañas responden aunque los datos fallen o tarden
   try {
     [estado.meta, estado.ultimo] = await Promise.all([cargar("data/meta.json"), cargar("data/ultimo.json")]);
   } catch (e) {
-    $("#corte").textContent = "No se pudieron cargar los datos. Intente de nuevo más tarde.";
+    const msg = "No se pudieron cargar los datos. Si está en una red con filtro web (empresa, entidad pública), "
+      + "puede que esté bloqueando el sitio; pruebe desde otra red o en ipc-colombia.pages.dev.";
+    $("#corte").textContent = msg;
+    $("#r-mes").textContent = "Datos no disponibles";
+    $("#r-seleccion").textContent = msg;
     throw e;
   }
   const meta = estado.meta;
@@ -823,7 +906,18 @@ async function iniciar() {
   $("#h-medida").addEventListener("change", (e) => { estado.h.medida = e.target.value; pintarHistorico(); });
   segmentado("#h-rango", (m) => { estado.h.meses = m; pintarHistorico(); });
 
-  pestanas();
+  // Consulta
+  const cCiudad = $("#c-ciudad");
+  for (const c of meta.ciudades) cCiudad.append(el("option", { value: c.id, text: c.nombre }));
+  if (ciudades.length) estado.c.ciudad = ciudades[0];
+  if (estado.r.rubro) estado.c.rubro = estado.r.rubro;
+  cCiudad.value = estado.c.ciudad;
+  cCiudad.addEventListener("change", () => { estado.c.ciudad = cCiudad.value; pintarConsulta(); });
+  opcionesRubro($("#c-rubro"), estado.c.rubro);
+  $("#c-rubro").addEventListener("change", (e) => { estado.c.rubro = e.target.value; pintarConsulta(); });
+  $("#c-medida").addEventListener("change", (e) => { estado.c.medida = e.target.value; pintarConsulta(); });
+  segmentado("#c-rango", (m) => { estado.c.meses = m; pintarConsulta(); });
+
   pintarTodo();
   // Modo oscuro: los colores salen de variables CSS, así que se redibuja al cambiar
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", pintarTodo);
