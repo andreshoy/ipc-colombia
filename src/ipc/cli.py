@@ -5,6 +5,7 @@ agregar ARCHIVO...   suma exportaciones nuevas (xlsx) al silver guardado, luego 
 descargar            baja de appindices los meses que falten y los suma (automático)
 web                  solo regenera gold y web/data a partir del silver guardado
 d1 [--solo-archivo]  sube las series a Cloudflare D1 (la base de la API del tablero)
+versionar            actualiza en index.html las huellas ?v= de app.js, estilos.css y Chart.js
 """
 
 from __future__ import annotations
@@ -43,7 +44,13 @@ def main(argv: list[str] | None = None) -> int:
     p_d1.add_argument(
         "--solo-archivo", action="store_true", help="solo escribe capas/gold/d1.sql, sin subirlo"
     )
+    sub.add_parser("versionar", help="actualiza las huellas ?v= de index.html (tras editar web/)")
     args = parser.parse_args(argv)
+
+    if args.comando == "versionar":
+        cambio = exportar_web.versionar()
+        print("index.html actualizado" if cambio else "index.html ya estaba al día")
+        return 0
 
     if args.comando == "d1":
         from ipc import d1

@@ -33,6 +33,14 @@ Cada push a `main` vuelve a publicar. La tarea programada del mes nuevo hace ese
 [01](01_fuente_y_descarga.md#automatización)), así que
 no hay que entrar a Cloudflare nunca más; la misma tarea sube las series a D1
 (`uv run ipc d1`). [web/_headers](../web/_headers) pide al navegador revalidar los datos siempre.
+**Caché del navegador en el dominio propio.** La zona `andreshoyos.co` tiene un *Browser Cache
+TTL* de 4 horas: Cloudflare le dice al navegador que guarde JS y CSS ese tiempo (en
+`*.pages.dev` no pasa). Por eso `index.html` enlaza `app.js`, `estilos.css` y Chart.js con
+`?v=<huella del contenido>`: si el código cambia, cambia la URL y nadie usa una copia vieja.
+`uv run ipc web` actualiza las huellas solo; si se edita `web/` a mano, correr
+`uv run ipc versionar` (la prueba `tests/test_web.py` falla si se olvida). Si abre la página con
+`?diagnostico` al final de la dirección, el tablero revisa cada pieza y muestra cuál falla.
+
 La configuración del proyecto (carpeta publicada y base D1) está en [wrangler.toml](../wrangler.toml):
 Cloudflare la lee en cada despliegue. Detalles de la API en [05](05_api_d1.md).
 

@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -161,6 +162,30 @@ def ultimo(con: duckdb.DuckDBPyConnection) -> dict:
     return {"fecha": fecha, "campos": CAMPOS_ULTIMO, "datos": datos}
 
 
+# Archivos que index.html enlaza con ?v=<huella>. La zona andreshoyos.co hace que el navegador
+# guarde JS y CSS 4 horas: con la huella en la URL, un cambio de código nunca se mezcla con una
+# copia vieja guardada (la página HTML siempre se revalida).
+RECURSOS = ["estilos.css", "vendor/chart.umd.min.js", "app.js"]
+
+
+def huella(ruta: Path) -> str:
+    return hashlib.sha256(ruta.read_bytes()).hexdigest()[:10]
+
+
+def versionar(web: Path = config.WEB_DATA.parent) -> bool:
+    """Pone ?v=<huella del contenido> a los recursos de index.html. True si cambió algo."""
+    indice = web / "index.html"
+    html = original = indice.read_text(encoding="utf-8")
+    for nombre in RECURSOS:
+        patron = re.compile(rf'((?:src|href)="){re.escape(nombre)}(\?v=[0-9a-f]*)?"')
+        html, n = patron.subn(rf'\g<1>{nombre}?v={huella(web / nombre)}"', html)
+        if n != 1:
+            raise ValueError(f"index.html debe enlazar {nombre} exactamente una vez (hay {n})")
+    if html != original:
+        indice.write_text(html, encoding="utf-8")
+    return html != original
+
+
 def exportar(con: duckdb.DuckDBPyConnection, carpeta: Path = config.WEB_DATA) -> None:
     m = meta(con)
     todas = series(con, m["fechas"])
@@ -174,6 +199,8 @@ def exportar(con: duckdb.DuckDBPyConnection, carpeta: Path = config.WEB_DATA) ->
         for p, datos in partes.items():
             ruta = carpeta / "series" / s / f"{p}.json"
             tamanos[f"series/{s}/{p}.json"] = _escribir(ruta, datos)
+    if versionar(carpeta.parent):
+        print("index.html: huellas de app.js/estilos.css actualizadas")
     total = sum(tamanos.values())
     mayor = max(tamanos, key=tamanos.get)
     print(
