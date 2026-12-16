@@ -38,7 +38,7 @@ repetidas; un mes nuevo escribe ~22 mil filas.
 {"ultimo": "2026-11", "datos": {"cali": {"Pobres": {"07000000": [100.0, 100.4, ...]}}}}
 ```
 
-- Hasta 8 ciudades (slugs de `meta.json`) y 40 rubros (códigos de 8 dígitos); otra cosa → 400.
+- Hasta 30 ciudades (slugs de `meta.json`) y 40 rubros (códigos de 8 dígitos); otra cosa → 400.
 - Consulta con parámetros enlazados (sin SQL armado con texto del usuario).
 - Respuestas en la caché del borde de Cloudflare por una hora. El tablero agrega `v=<último mes>`,
   así que un mes nuevo nunca recibe una respuesta vieja.

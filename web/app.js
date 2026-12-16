@@ -14,7 +14,7 @@ const SLOT_INGRESO = {
   "Clase Media": "--series-4", "Ingresos Altos": "--series-5",
 };
 const TRAZO_INGRESO = { "Clase Media": [6, 4] }; // codificación secundaria además del color
-const MAX_CIUDADES = 8; // tantas como colores categóricos: nunca se ciclan
+const TRAZOS = [[], [6, 4], [2, 3]]; // de la serie 9 en adelante el color se repite con otro trazo
 const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
   "septiembre", "octubre", "noviembre", "diciembre"];
@@ -33,9 +33,8 @@ const estado = {
   ui: {},             // selectores de rubro en cascada por pestaña
   graficos: {},
   r: { ciudad: "nacional", ingreso: TOTAL, rubro: RAIZ, meses: 60 },
-  h: { ciudades: ["nacional"], ingresos: [], rubro: RAIZ, medida: "anual", meses: 0 },
+  h: { ciudad: "", ingreso: "", rubro: RAIZ, medida: "anual", meses: 0 }, // "" = todas / todos
   c: { ciudad: "nacional", rubro: RAIZ, medida: "anual", meses: 0 },
-  slotCiudad: {},      // ciudad -> color asignado al elegirla (no se repinta al filtrar)
 };
 
 /* ---------- utilidades ---------- */
@@ -238,6 +237,7 @@ function hijos(cod) {
   if (!HIJOS) {
     HIJOS = {};
     for (const [c, [, , p]] of Object.entries(estado.meta.rubros)) if (p) (HIJOS[p] ||= []).push(c);
+    for (const l of Object.values(HIJOS)) l.sort(); // por código: "01…" antes que "10…"
   }
   return HIJOS[cod] || [];
 }
@@ -340,7 +340,7 @@ function estiloBase() {
   Chart.defaults.color = css("--text-secondary");
   Chart.defaults.borderColor = css("--gridline");
   Chart.defaults.maintainAspectRatio = false;
-  Chart.defaults.animation = { duration: 250 };
+  Chart.defaults.animation.duration = 250; // ajustar, no reemplazar: Chart.js guarda ahí sus interpoladores
   const t = Chart.defaults.plugins.tooltip;
   t.backgroundColor = css("--surface-2");
   t.titleColor = css("--text-secondary");
@@ -686,189 +686,189 @@ function dibujarTendenciaYBrecha(datos, ciudad, cod, meses) {
 }
 
 /* ================================ HISTÓRICO ================================ */
-function colorCiudad(id) {
-  if (!estado.slotCiudad[id]) {
-    const usados = new Set(Object.values(estado.slotCiudad));
-    for (let s = 1; s <= MAX_CIUDADES; s++) if (!usados.has(s)) { estado.slotCiudad[id] = s; break; }
+/* Tres gráficos del mismo tipo: una línea por elemento (ciudades, niveles de ingreso o
+ * componentes del rubro) y la referencia agregada (Nacional, Total de ingresos o el rubro
+ * elegido) más gruesa y en el color del texto. Los filtros vacíos significan "todas". */
+
+/** Color y trazo fijos por posición: 8 colores, luego se repiten con raya y con punto. */
+const estiloPosicion = (i) => ({ color: css(`--series-${(i % 8) + 1}`), dash: TRAZOS[Math.floor(i / 8) % 3] });
+const conAlfa = (c, a) => (/^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
+
+/** Gráfico de líneas comparadas con una referencia, y su tabla. */
+function graficoComparado(id, { series, referencia, sufijo, fechas, meses, decimales = 2 }) {
+  const todas = [referencia?.valores, ...series.map((x) => x.valores)].filter(Boolean);
+  const desde = Math.max(recorte(fechas.length, meses), primerDato(todas));
+  const datasets = [];
+  if (referencia?.valores) {
+    datasets.push(linea(`${referencia.nombre} (referencia)`, referencia.valores.slice(desde), css("--text-primary"),
+      { borderWidth: 3.5, order: -1, esReferencia: true }));
   }
-  return css(`--series-${estado.slotCiudad[id]}`);
+  for (const x of series) {
+    datasets.push(linea(x.nombre, x.valores.slice(desde), x.color, { borderDash: x.dash || [], borderWidth: 1.75 }));
+  }
+  const op = opcionesLinea(sufijo, { leyenda: datasets.length > 1 });
+  const leyenda = op.plugins.legend;
+  // Muestra en la leyenda una raya con el mismo trazo (continuo, rayado o punteado) de la serie
+  leyenda.labels = {
+    boxWidth: 28, boxHeight: 0,
+    generateLabels: (chart) => Chart.defaults.plugins.legend.labels.generateLabels(chart).map((it) => {
+      const d = chart.data.datasets[it.datasetIndex];
+      return { ...it, lineWidth: d.esReferencia ? 3.5 : 2, lineDash: d.borderDash || [], strokeStyle: d.borderColor };
+    }),
+  };
+  // Al pasar por la leyenda se resalta esa línea (las demás se atenúan); la referencia no se atenúa
+  leyenda.onHover = (e, item, l) => {
+    l.chart.data.datasets.forEach((d, k) => {
+      d.colorBase ||= d.borderColor;
+      d.borderColor = k === item.datasetIndex || d.esReferencia ? d.colorBase : conAlfa(d.colorBase, "30");
+    });
+    l.chart.update("none");
+  };
+  leyenda.onLeave = (e, item, l) => {
+    for (const d of l.chart.data.datasets) if (d.colorBase) d.borderColor = d.colorBase;
+    l.chart.update("none");
+  };
+  grafico(`g-${id}`, { type: "line", data: { labels: fechas.slice(desde).map(etiquetaMes), datasets }, options: op });
+
+  const columnas = [referencia?.valores ? { titulo: referencia.nombre, v: referencia.valores } : null,
+    ...series.map((x) => ({ titulo: x.nombre, v: x.valores }))].filter(Boolean);
+  tabla($(`#t-${id}`), [
+    { titulo: "Mes", valor: (k) => etiquetaMes(fechas[k]) },
+    ...columnas.map((c) => ({ titulo: c.titulo, num: true, valor: (k) => fmt(c.v[k], decimales) })),
+  ], fechas.map((_, k) => k).slice(desde).reverse().filter((k) => columnas.some((c) => c.v[k] != null)));
 }
 
-/** Selector múltiple con casillas dentro de <details>. */
-function multiselector(id, opciones, seleccion, { max = Infinity, alCambiar }) {
-  const caja = $(`#${id}`);
-  const lista = caja.querySelector(".multi-lista");
-  const resumen = caja.querySelector("summary");
-  const pintar = () => {
-    const sel = seleccion();
-    const nombres = opciones.filter((o) => sel.includes(o.valor)).map((o) => o.texto);
-    resumen.textContent = nombres.length <= 2 ? nombres.join(", ") : `${nombres[0]} y ${nombres.length - 1} más`;
-    for (const inp of lista.querySelectorAll("input")) {
-      inp.checked = sel.includes(inp.value);
-      inp.disabled = !inp.checked && sel.length >= max;
-      inp.parentElement.classList.toggle("deshabilitada", inp.disabled);
-    }
-  };
-  lista.replaceChildren();
-  const acciones = el("div", { class: "acciones-multi" });
-  if (max === Infinity) acciones.append(el("button", { type: "button", "data-accion": "todos", text: "Todos" }));
-  acciones.append(el("button", { type: "button", "data-accion": "primero", text: "Solo el primero" }));
-  lista.append(acciones);
-  for (const o of opciones) {
-    lista.append(el("label", {}, el("input", { type: "checkbox", value: o.valor }), document.createTextNode(o.texto)));
-  }
-  lista.addEventListener("change", (e) => {
-    const marcadas = [...lista.querySelectorAll("input:checked")].map((i) => i.value);
-    if (!marcadas.length) { e.target.checked = true; return; } // siempre al menos una opción
-    // Conserva el orden de elección: las nuevas van al final (la primera es la referencia)
-    const antes = seleccion().filter((v) => marcadas.includes(v));
-    alCambiar([...antes, ...marcadas.filter((v) => !antes.includes(v))]);
-    pintar();
-  });
-  acciones.addEventListener("click", (e) => {
-    const accion = e.target.dataset.accion;
-    if (!accion) return;
-    alCambiar(accion === "todos" ? opciones.map((o) => o.valor).slice(0, max) : seleccion().slice(0, 1));
-    pintar();
-  });
-  document.addEventListener("click", (e) => { if (!caja.contains(e.target)) caja.open = false; });
-  return { pintar };
+/** Qué fija cada gráfico: la ciudad y el nivel elegidos; sin elección, el agregado
+ *  (Nacional y Total de ingresos). Los filtros son de opción única a propósito: combinar
+ *  varias ciudades o niveles exigiría ponderaciones que el DANE no publica. */
+function referenciasHistorico() {
+  const h = estado.h;
+  return { refCiudad: h.ciudad || "nacional", refIngreso: h.ingreso || TOTAL };
+}
+
+/** Niveles de ingreso con dato en la ciudad elegida (las ciudades pequeñas solo tienen el total). */
+function filtrosHistorico() {
+  const h = estado.h;
+  const porCiudad = estado.ultimo.datos[h.ciudad || "nacional"] || {};
+  const sel = $("#h-ingreso");
+  for (const op of sel.options) op.disabled = !!op.value && !porCiudad[op.value];
+  if (h.ingreso && !porCiudad[h.ingreso]) h.ingreso = "";
+  sel.value = h.ingreso;
 }
 
 function pintarHistorico() {
   const h = estado.h;
-  h.rubro = estado.ui.h.habilitar(rubrosCon(h.ciudades[0]));
+  filtrosHistorico();
+  const { refCiudad, refIngreso } = referenciasHistorico();
+  h.rubro = estado.ui.h.habilitar(rubrosCon(refCiudad, refIngreso));
+  const cod = h.rubro;
+  // Ciudades del gráfico por ciudad: la elegida, o todas las que tienen dato de ese rubro
+  const ciudades = h.ciudad ? [h.ciudad]
+    : estado.meta.ciudades.map((c) => c.id).filter((c) => rubrosCon(c, refIngreso).has(cod));
   const tarjetas = [...document.querySelectorAll("#panel-historico .tarjeta")];
   return conCarga("historico", tarjetas, async (vigente) => {
-    const datos = await indices(h.ciudades, [h.rubro, ...hijos(h.rubro)]);
-    if (vigente()) dibujarHistorico(datos);
+    const [porCiudad, detalle] = await Promise.all([
+      indices([...new Set(["nacional", ...ciudades])], [cod]),
+      indices([refCiudad], [cod, ...hijos(cod)]),
+    ]);
+    for (const [i, porCod] of Object.entries(detalle[refCiudad])) {
+      Object.assign(((porCiudad[refCiudad] ||= {})[i] ||= {}), porCod);
+    }
+    if (vigente()) dibujarHistorico(porCiudad, ciudades);
   });
 }
-function dibujarHistorico(datos) {
+
+function dibujarHistorico(datos, ciudadesLinea) {
   const h = estado.h;
-  const fechas = estado.meta.fechas;
+  const meta = estado.meta;
+  const fechas = meta.fechas;
   const med = MEDIDAS[h.medida];
-  // Referencias: lo que fija cada gráfico es la primera opción elegida en el filtro
-  const refCiudad = h.ciudades[0];
-  const refIngreso = h.ingresos.includes(TOTAL) ? TOTAL : h.ingresos[0];
+  const { refCiudad, refIngreso } = referenciasHistorico();
   const cod = h.rubro;
   const nom = nombreRubro(cod);
-
-  $("#h-referencia").textContent = h.ciudades.length > 1 || h.ingresos.length > 1
-    ? `Con varias opciones elegidas: por nivel de ingreso y por rubro se muestra ${nombreCiudad(refCiudad)} (la primera ciudad elegida); por ciudad y por rubro, ${nomIng(refIngreso)}.`
-    : "";
+  const s = (ciudad, ingreso, c, medida = h.medida) => variaciones(datos[ciudad]?.[ingreso]?.[c], fechas, medida);
+  const comun = { sufijo: med.sufijo, fechas, meses: h.meses };
   const avisos = [];
-  if (h.ciudades.some((c) => c !== "nacional") && h.ingresos.some((i) => i !== TOTAL)) {
+  const usadas = []; // series de los tres gráficos, para el CSV
+
+  const nota = [];
+  if (!h.ciudad) nota.push("Sin ciudad elegida, los gráficos por nivel de ingreso y por rubro muestran el Nacional.");
+  if (!h.ingreso) nota.push("Sin nivel de ingreso elegido, los gráficos por ciudad y por rubro usan el total de ingresos.");
+  $("#h-referencia").textContent = nota.join(" ");
+  const conIngresos = Object.keys(estado.ultimo.datos[refCiudad] || {}).length > 1;
+  if (refCiudad !== "nacional" && conIngresos) {
     avisos.push("Por ciudad, los niveles de ingreso son un dato de consulta del DANE, no un dominio oficial de difusión.");
   }
 
-  const s = (ciudad, ingreso, c, medida = h.medida) => variaciones(datos[ciudad]?.[ingreso]?.[c], fechas, medida);
-  const desdeDe = (series) => Math.max(recorte(fechas.length, h.meses), primerDato(series));
-
-  // 1. Por ciudad
-  const conDato = h.ciudades.filter((c) => s(c, refIngreso, cod));
-  const sinDato = h.ciudades.filter((c) => !conDato.includes(c));
-  if (sinDato.length) avisos.push(`Sin dato de ${nom} (${nomIng(refIngreso)}) para: ${sinDato.map(nombreCiudad).join(", ")}.`);
-  const sC = conDato.map((c) => s(c, refIngreso, cod));
-  const dC = desdeDe(sC);
-  $("#h-t-ciudades").textContent = conDato.length === 1 ? `Por ciudad: ${nombreCiudad(conDato[0])}` : "Por ciudad";
-  $("#h-s-ciudades").textContent = `${med.nombre} · ${nom} · ${nomIng(refIngreso)}.`;
-  grafico("g-h-ciudades", {
-    type: "line",
-    data: { labels: fechas.slice(dC).map(etiquetaMes), datasets: conDato.map((c, j) => linea(nombreCiudad(c), sC[j].slice(dC), colorCiudad(c))) },
-    options: opcionesLinea(med.sufijo, { leyenda: conDato.length > 1 }),
+  // 1. Por ciudad: una línea por ciudad; referencia Nacional
+  const idsCiudades = meta.ciudades.map((c) => c.id).filter((c) => c !== "nacional");
+  const lineasC = ciudadesLinea.filter((c) => c !== "nacional");
+  const conDato = lineasC.filter((c) => s(c, refIngreso, cod));
+  const sinDato = lineasC.filter((c) => !conDato.includes(c));
+  if (sinDato.length && h.ciudad) avisos.push(`Sin dato de ${nom} (${nomIng(refIngreso)}) para: ${sinDato.map(nombreCiudad).join(", ")}.`);
+  const refNacional = s("nacional", refIngreso, cod);
+  $("#h-t-ciudades").textContent = conDato.length === 1 ? `Por ciudad: ${nombreCiudad(conDato[0])}` : `Por ciudad (${conDato.length})`;
+  $("#h-s-ciudades").textContent = `${med.nombre} · ${nom} · ${nomIng(refIngreso)}. Línea gruesa: Nacional (referencia). Pase el mouse por la leyenda para resaltar una ciudad; haga clic para ocultarla.`;
+  graficoComparado("h-ciudades", {
+    ...comun,
+    referencia: { nombre: "Nacional", valores: refNacional },
+    series: conDato.map((c) => ({ nombre: nombreCiudad(c), valores: s(c, refIngreso, cod), ...estiloPosicion(idsCiudades.indexOf(c)) })),
   });
+  usadas.push(["nacional", refIngreso, cod], ...conDato.map((c) => [c, refIngreso, cod]));
 
-  // 2. Por nivel de ingreso
-  const ingresos = estado.meta.ingresos.filter((i) => h.ingresos.includes(i) && s(refCiudad, i, cod));
-  const sI = ingresos.map((i) => s(refCiudad, i, cod));
-  const dI = desdeDe(sI);
-  $("#h-s-ingresos").textContent = `${med.nombre} · ${nombreCiudad(refCiudad)} · ${nom}.`;
-  if (!vacio("h-ingresos", ingresos.length ? null : `No hay datos por nivel de ingreso para ${nombreCiudad(refCiudad)}.`)) {
-    grafico("g-h-ingresos", {
-      type: "line",
-      data: { labels: fechas.slice(dI).map(etiquetaMes), datasets: ingresos.map((i, j) => lineaIngreso(i, sI[j].slice(dI))) },
-      options: opcionesLinea(med.sufijo, { leyenda: ingresos.length > 1 }),
-    });
-  }
+  // 2. Por nivel de ingreso: una línea por nivel; referencia Total de ingresos
+  const lineasI = h.ingreso ? [h.ingreso] : meta.ingresos.filter((i) => i !== TOTAL);
+  const ingresos = meta.ingresos.filter((i) => lineasI.includes(i) && s(refCiudad, i, cod));
+  $("#h-s-ingresos").textContent = `${med.nombre} · ${nombreCiudad(refCiudad)} · ${nom}. Línea gruesa: total de ingresos (referencia).`
+    + (lineasI.length && !ingresos.length ? ` No hay datos por nivel de ingreso para ${nombreCiudad(refCiudad)}.` : "");
+  graficoComparado("h-ingresos", {
+    ...comun,
+    referencia: { nombre: "Total de ingresos", valores: s(refCiudad, TOTAL, cod) },
+    series: ingresos.map((i) => ({ nombre: ETIQUETA_INGRESO[i], valores: s(refCiudad, i, cod), color: css(SLOT_INGRESO[i]), dash: TRAZO_INGRESO[i] })),
+  });
+  usadas.push([refCiudad, TOTAL, cod], ...ingresos.map((i) => [refCiudad, i, cod]));
 
-  // 3. Por rubro: un panel por componente (cascada) con el rubro elegido como referencia gris
-  const comp = hijos(cod).filter((c) => s(refCiudad, refIngreso, c));
-  const contenedor = $("#g-h-rubros");
-  for (const k of Object.keys(estado.graficos)) if (k.startsWith("m-")) { estado.graficos[k].destroy(); delete estado.graficos[k]; }
-  contenedor.replaceChildren();
-  $("#h-t-rubros").textContent = comp.length ? `Por rubro: ${nivelHijos(cod)} de ${nom}` : "Por rubro";
-  $("#h-s-rubros").textContent = comp.length
-    ? `${med.nombre} · ${nombreCiudad(refCiudad)} · ${nomIng(refIngreso)}. La línea gris punteada es ${nom}. Todos los paneles usan la misma escala.` : "";
-  const vr = $("#v-h-rubros");
-  vr.hidden = comp.length > 0;
-  vr.textContent = comp.length ? "" : `${nom} no tiene subdivisiones con dato para ${nombreCiudad(refCiudad)}. Elija un rubro más agregado.`;
-  if (comp.length) {
-    const padre = s(refCiudad, refIngreso, cod);
-    const sR = comp.map((c) => s(refCiudad, refIngreso, c));
-    const dR = desdeDe([padre, ...sR]);
-    const todos = [padre, ...sR].flatMap((x) => x.slice(dR)).filter((v) => v != null);
-    const yMin = Math.min(...todos), yMax = Math.max(...todos);
-    const ultimaFecha = fechas.at(-1);
-    comp.forEach((c, j) => {
-      const canvas = el("canvas", { id: `m-${c}`, "aria-label": nombreRubro(c) });
-      contenedor.append(el("div", { class: "multiple" },
-        el("h3", { text: nombreRubro(c) }),
-        el("p", { class: "ultimo", text: `${etiquetaMes(ultimaFecha)}: ${fmt(sR[j].at(-1))}${med.sufijo}` }),
-        el("div", { class: "lienzo" }, canvas)));
-      const op = opcionesLinea(med.sufijo, { leyenda: false, compacto: true });
-      // Misma escala en todos los paneles, con topes redondos
-      const paso = Math.pow(10, Math.floor(Math.log10(Math.max(yMax - yMin, 1e-6)))) / 2;
-      op.scales.y.min = Math.floor(yMin / paso) * paso;
-      op.scales.y.max = Math.ceil(yMax / paso) * paso;
-      grafico(canvas, {
-        type: "line",
-        data: {
-          labels: fechas.slice(dR).map(etiquetaMes),
-          datasets: [
-            linea(nombreRubro(c), sR[j].slice(dR), css("--series-1")),
-            linea(nom, padre.slice(dR), css("--text-muted"), { borderWidth: 1.5, borderDash: [4, 3], pointHoverRadius: 0 }),
-          ],
-        },
-        options: op,
-      });
-    });
-  }
+  // 3. Por rubro: los componentes del rubro elegido (divisiones, grupos, clases o subclases);
+  //    referencia el rubro elegido
+  const hermanos = hijos(cod);
+  const comp = hermanos.filter((c) => s(refCiudad, refIngreso, c));
+  $("#h-t-rubros").textContent = comp.length
+    ? `Por rubro: ${nivelHijos(cod)} de ${cod === RAIZ ? "la canasta" : nom} (${comp.length})` : "Por rubro";
+  $("#h-s-rubros").textContent = `${med.nombre} · ${nombreCiudad(refCiudad)} · ${nomIng(refIngreso)}. Línea gruesa: ${nom} (referencia).`
+    + (comp.length ? " Elija una división, grupo o clase en el filtro para bajar un nivel."
+      : ` ${nom} no tiene subdivisiones con dato: elija un rubro más agregado para comparar.`);
+  graficoComparado("h-rubros", {
+    ...comun,
+    referencia: { nombre: nom, valores: s(refCiudad, refIngreso, cod) },
+    series: comp.map((c) => ({ nombre: nombreRubro(c), valores: s(refCiudad, refIngreso, c), ...estiloPosicion(hermanos.indexOf(c)) })),
+  });
+  usadas.push([refCiudad, refIngreso, cod], ...comp.map((c) => [refCiudad, refIngreso, c]));
 
   // 4. Mapa de calor de la variación mensual (año x mes)
   $("#h-s-calor").textContent = `Variación mensual (%) · ${nombreCiudad(refCiudad)} · ${nomIng(refIngreso)} · ${nom}. Rojo: subió; azul: bajó.`;
   pintarCalor(s(refCiudad, refIngreso, cod, "mensual"), fechas);
 
-  // 5. Tabla y CSV
-  const columnas = [];
-  for (const c of conDato) for (const i of estado.meta.ingresos.filter((x) => h.ingresos.includes(x))) {
-    const v = s(c, i, cod);
-    if (v) columnas.push({ titulo: `${nombreCiudad(c)} · ${ETIQUETA_INGRESO[i]}`, v });
-  }
-  const dT = desdeDe(columnas.map((x) => x.v));
-  $("#h-s-datos").textContent = `${med.nombre} · ${nom}. El CSV trae el índice y las tres variaciones de todas las combinaciones elegidas, desde 2019.`;
-  tabla($("#t-historico"), [
-    { titulo: "Mes", valor: (i) => etiquetaMes(fechas[i]) },
-    ...columnas.map((col) => ({ titulo: col.titulo, num: true, valor: (i) => fmt(col.v[i]) })),
-  ], fechas.map((_, i) => i).slice(dT).reverse().filter((i) => columnas.some((col) => col.v[i] != null)));
-
+  // 5. CSV con todas las series de los tres gráficos (sin repetir)
   $("#h-csv").onclick = () => {
     const cab = ["fecha", "ciudad", "nivel_ingresos", "codigo", "rubro", "numero_indice",
       "variacion_mensual", "variacion_anual", "variacion_anio_corrido"];
     const q = (t) => `"${String(t).replaceAll('"', "'")}"`;
     const r4 = (x) => (x == null ? "" : x.toFixed(4));
     const lineas = [cab.join(",")];
-    for (const c of conDato) for (const i of h.ingresos) {
-      const idx = datos[c]?.[i]?.[cod];
-      if (!idx) continue;
+    const vistas = new Set();
+    for (const [c, i, k] of usadas) {
+      const clave = `${c}|${i}|${k}`;
+      const idx = datos[c]?.[i]?.[k];
+      if (!idx || vistas.has(clave)) continue;
+      vistas.add(clave);
       const [vm, va, vc] = ["mensual", "anual", "corrido"].map((m) => variaciones(idx, fechas, m));
-      fechas.forEach((f, k) => {
-        if (idx[k] == null) return;
-        lineas.push([f, q(nombreCiudad(c)), q(i), cod, q(nom), idx[k], r4(vm[k]), r4(va[k]), r4(vc[k])].join(","));
+      fechas.forEach((f, n) => {
+        if (idx[n] == null) return;
+        lineas.push([f, q(nombreCiudad(c)), q(i), k, q(nombreRubro(k)), idx[n], r4(vm[n]), r4(va[n]), r4(vc[n])].join(","));
       });
     }
     const blob = new Blob(["﻿" + lineas.join("\n")], { type: "text/csv;charset=utf-8" });
-    const a = el("a", { href: URL.createObjectURL(blob), download: `ipc_${cod}.csv` });
+    const a = el("a", { href: URL.createObjectURL(blob), download: `ipc_historico_${cod}.csv` });
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -1032,13 +1032,15 @@ async function iniciar() {
   }
   const meta = estado.meta;
   $("#corte").textContent = `Último dato: ${mesLargo(meta.ultimo)} · Fuente: ${meta.fuente}`;
-  estado.h.ingresos = [...meta.ingresos];
 
   // Selección inicial desde la URL, p. ej. ?ciudad=cali&ingreso=Pobres&rubro=07000000
   const q = new URLSearchParams(location.search);
   const ciudades = (q.get("ciudad") || "").split(",").filter((c) => meta.ciudades.some((x) => x.id === c));
-  if (ciudades.length) { estado.r.ciudad = ciudades[0]; estado.h.ciudades = ciudades.slice(0, MAX_CIUDADES); }
-  if (meta.ingresos.includes(q.get("ingreso"))) estado.r.ingreso = q.get("ingreso");
+  if (ciudades.length) { estado.r.ciudad = ciudades[0]; if (ciudades[0] !== "nacional") estado.h.ciudad = ciudades[0]; }
+  if (meta.ingresos.includes(q.get("ingreso"))) {
+    estado.r.ingreso = q.get("ingreso");
+    if (q.get("ingreso") !== TOTAL) estado.h.ingreso = q.get("ingreso");
+  }
   if (meta.rubros[q.get("rubro")]) { estado.r.rubro = q.get("rubro"); estado.h.rubro = q.get("rubro"); }
 
   // Resumen del mes
@@ -1053,20 +1055,17 @@ async function iniciar() {
   segmentado("#r-rango", (m) => { estado.r.meses = m; pintarTendenciaYBrecha(); });
 
   // Histórico
-  const selCiudades = multiselector("h-ciudades",
-    meta.ciudades.map((c) => ({ valor: c.id, texto: c.nombre })),
-    () => estado.h.ciudades,
-    { max: MAX_CIUDADES, alCambiar: (v) => {
-      for (const c of Object.keys(estado.slotCiudad)) if (!v.includes(c)) delete estado.slotCiudad[c];
-      estado.h.ciudades = v;
-      pintarHistorico();
-    } });
-  const selIngresos = multiselector("h-ingresos",
-    meta.ingresos.map((i) => ({ valor: i, texto: ETIQUETA_INGRESO[i] })),
-    () => estado.h.ingresos,
-    { alCambiar: (v) => { estado.h.ingresos = v; pintarHistorico(); } });
-  selCiudades.pintar();
-  selIngresos.pintar();
+  // Opción única; la primera opción ("todas") es el agregado: Nacional / Total de ingresos
+  const hCiudad = $("#h-ciudad");
+  hCiudad.append(el("option", { value: "", text: "Todas las ciudades" }));
+  for (const c of meta.ciudades) if (c.id !== "nacional") hCiudad.append(el("option", { value: c.id, text: c.nombre }));
+  hCiudad.value = estado.h.ciudad;
+  hCiudad.addEventListener("change", () => { estado.h.ciudad = hCiudad.value; pintarHistorico(); });
+  const hIng = $("#h-ingreso");
+  hIng.append(el("option", { value: "", text: "Todos los niveles" }));
+  for (const i of meta.ingresos) if (i !== TOTAL) hIng.append(el("option", { value: i, text: ETIQUETA_INGRESO[i] }));
+  hIng.value = estado.h.ingreso;
+  hIng.addEventListener("change", () => { estado.h.ingreso = hIng.value; pintarHistorico(); });
   estado.ui.h = cascadaRubro("h-rubro", estado.h.rubro, (v) => { estado.h.rubro = v; pintarHistorico(); });
   $("#h-medida").addEventListener("change", (e) => { estado.h.medida = e.target.value; pintarHistorico(); });
   segmentado("#h-rango", (m) => { estado.h.meses = m; pintarHistorico(); });

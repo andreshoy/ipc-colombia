@@ -11,7 +11,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://ipc.andreshoyos.co/" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="estilos.css?v=a0cb664a1b" />
+  <link rel="stylesheet" href="estilos.css?v=497c98ab3c" />
   <!-- Diagnóstico: va en línea (no depende de que carguen otros archivos) y en JavaScript antiguo
        para funcionar en cualquier navegador. Si algo falla, lo dice en un recuadro. Con
        ?diagnostico en la dirección muestra la revisión de cada pieza. -->
@@ -225,8 +225,8 @@
     <!-- ============ HISTÓRICO ============ -->
     <section class="panel" id="panel-historico" role="tabpanel" aria-labelledby="tab-historico" hidden>
       <div class="filtros">
-        <div class="multi-campo"><span>Ciudades (hasta 8)</span><details class="multi" id="h-ciudades"><summary></summary><div class="multi-lista"></div></details></div>
-        <div class="multi-campo"><span>Niveles de ingreso</span><details class="multi" id="h-ingresos"><summary></summary><div class="multi-lista"></div></details></div>
+        <label>Ciudad <select id="h-ciudad"></select></label>
+        <label>Nivel de ingreso <select id="h-ingreso"></select></label>
         <fieldset class="cascada" id="h-rubro"><legend>Rubro de gasto</legend></fieldset>
         <label>Medida
           <select id="h-medida">
@@ -250,20 +250,21 @@
           <h2 id="h-t-ciudades">Por ciudad</h2>
           <p class="sub" id="h-s-ciudades"></p>
           <div class="lienzo alto"><canvas id="g-h-ciudades" aria-label="Evolución por ciudad"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-h-ciudades"></div></details>
         </article>
 
         <article class="tarjeta ancha">
           <h2 id="h-t-ingresos">Por nivel de ingreso</h2>
           <p class="sub" id="h-s-ingresos"></p>
           <div class="lienzo alto"><canvas id="g-h-ingresos" aria-label="Evolución por nivel de ingreso"></canvas></div>
-          <p class="vacio" id="v-h-ingresos" hidden></p>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-h-ingresos"></div></details>
         </article>
 
         <article class="tarjeta ancha">
           <h2 id="h-t-rubros">Por rubro</h2>
           <p class="sub" id="h-s-rubros"></p>
-          <div class="multiples" id="g-h-rubros"></div>
-          <p class="vacio" id="v-h-rubros" hidden></p>
+          <div class="lienzo alto"><canvas id="g-h-rubros" aria-label="Evolución por rubro"></canvas></div>
+          <details class="ver-tabla"><summary>Ver tabla</summary><div class="tabla-scroll" id="t-h-rubros"></div></details>
         </article>
 
         <article class="tarjeta ancha">
@@ -276,11 +277,10 @@
           <div class="acciones">
             <div>
               <h2>Datos</h2>
-              <p class="sub" id="h-s-datos"></p>
+              <p class="sub">El CSV trae el número índice y las variaciones mensual, anual y año corrido de todas las series de los tres gráficos, desde 2019.</p>
             </div>
             <button class="boton" id="h-csv" type="button">Descargar CSV</button>
           </div>
-          <div class="tabla-scroll" id="t-historico"></div>
         </article>
       </div>
     </section>
@@ -358,6 +358,6 @@
   </footer>
 
   <script src="vendor/chart.umd.min.js?v=b38076762f"></script>
-  <script src="app.js?v=8e084059d2"></script>
+  <script src="app.js?v=c805af205f"></script>
 </body>
 </html>

@@ -19,6 +19,10 @@
   --series-3: #eda100; /* Vulnerables */
   --series-4: #008300; /* Clase media */
   --series-5: #4a3aa7; /* Ingresos altos */
+  /* 6-8: para comparar ciudades o rubros (de la 9 en adelante se repiten con otro trazo) */
+  --series-6: #f47230;
+  --series-7: #00b894;
+  --series-8: #ec4647;
 
   /* divergente: sube (rojo) / baja (azul), punto medio gris */
   --sube: #e34948;
@@ -50,6 +54,9 @@
     --series-3: #c98500;
     --series-4: #008300;
     --series-5: #9085e9;
+    --series-6: #e76624;
+    --series-7: #00a888;
+    --series-8: #eb6263;
     --sube: #e66767;
     --baja: #3987e5;
     --neutro: #383835;
@@ -183,29 +190,6 @@ footer { border-top: 1px solid var(--border); padding: 20px 0 32px; color: var(-
 .oculto { display: none !important; }
 
 /* Selector múltiple con casillas */
-.multi-campo { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--text-secondary); }
-.multi { position: relative; }
-.multi summary {
-  list-style: none; cursor: pointer; font-size: 0.92rem; color: var(--text-primary);
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
-  padding: 7px 28px 7px 10px; min-width: 190px; max-width: 280px; white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; position: relative;
-}
-.multi summary::-webkit-details-marker { display: none; }
-.multi summary::after { content: "▾"; position: absolute; right: 10px; color: var(--text-muted); }
-.multi-lista {
-  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; min-width: 240px; max-height: 340px;
-  overflow-y: auto; background: var(--surface-2); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); box-shadow: var(--shadow-card); padding: 6px;
-}
-.multi-lista label {
-  display: flex; flex-direction: row; align-items: center; gap: 8px; padding: 5px 8px;
-  border-radius: 4px; font-size: 0.9rem; color: var(--text-primary); cursor: pointer;
-}
-.multi-lista label:hover { background: var(--surface-1); }
-.multi-lista label.deshabilitada { color: var(--text-muted); cursor: not-allowed; }
-.multi-lista .acciones-multi { display: flex; gap: 8px; padding: 4px 8px 8px; border-bottom: 1px solid var(--gridline); margin-bottom: 4px; }
-.multi-lista .acciones-multi button { font: inherit; font-size: 0.8rem; background: none; border: 0; color: var(--brand); cursor: pointer; padding: 0; }
 
 /* Múltiplos pequeños (un panel por componente del rubro) */
 .multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }

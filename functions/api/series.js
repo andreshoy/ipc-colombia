@@ -9,7 +9,7 @@
  */
 const CIUDAD = /^[a-z0-9-]{2,40}$/;
 const CODIGO = /^\d{8}$/;
-const MAX_CIUDADES = 8;
+const MAX_CIUDADES = 30; // el Histórico compara todas las ciudades a la vez
 const MAX_RUBROS = 40;
 
 function json(cuerpo, estado = 200, cabeceras = {}) {
